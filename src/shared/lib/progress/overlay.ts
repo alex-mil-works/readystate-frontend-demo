@@ -19,7 +19,35 @@ function overlayItemProgress(
   return { completed: 0, total };
 }
 
-/** Merge localStorage lesson progress onto a compiled course preview. */
+/**
+ * Within a unit: first lesson is always open; each next lesson unlocks after the previous is completed.
+ * Stages stay fully visible. Lessons already started/completed stay open (legacy progress).
+ */
+function applyUnitLessonLocks(
+  items: UnitItemPreview[],
+  record: CourseProgressRecord | undefined,
+): UnitItemPreview[] {
+  const completed = new Set(record?.completedLessonIds ?? []);
+  const started = new Set(record?.startedLessonIds ?? []);
+
+  return items.map((item, index) => {
+    const progress = overlayItemProgress(item, record);
+    const playable = item.playable !== false;
+
+    if (index === 0) {
+      return { ...item, progress, locked: false, playable };
+    }
+
+    const previous = items[index - 1];
+    const previousDone = previous ? completed.has(previous.id) : false;
+    const selfOpen = completed.has(item.id) || started.has(item.id);
+    const locked = !(previousDone || selfOpen);
+
+    return { ...item, progress, locked, playable };
+  });
+}
+
+/** Merge local lesson progress + sequential locks onto a compiled course preview. */
 export function overlayCourseProgress(
   course: CoursePreview,
   record: CourseProgressRecord | undefined,
@@ -28,10 +56,7 @@ export function overlayCourseProgress(
     ...stage,
     groups: stage.groups.map((group) => ({
       ...group,
-      items: group.items.map((item) => ({
-        ...item,
-        progress: overlayItemProgress(item, record),
-      })),
+      items: applyUnitLessonLocks(group.items, record),
     })),
   }));
 
@@ -40,4 +65,21 @@ export function overlayCourseProgress(
     stages,
     units: flattenStagesToUnits(stages),
   };
+}
+
+/** Whether a lesson is locked on the map for this progress record. */
+export function isLessonLockedOnMap(
+  course: CoursePreview,
+  record: CourseProgressRecord | undefined,
+  lessonId: string,
+): boolean {
+  const mapped = overlayCourseProgress(course, record);
+  for (const stage of mapped.stages) {
+    for (const group of stage.groups) {
+      for (const item of group.items) {
+        if (item.id === lessonId) return item.locked === true;
+      }
+    }
+  }
+  return false;
 }

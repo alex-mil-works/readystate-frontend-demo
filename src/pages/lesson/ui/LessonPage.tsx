@@ -11,7 +11,7 @@ import {
 } from '@/shared/content/generated';
 import type { PoolActivity } from '@/shared/lib/content';
 import { pickRecall, poolActivityKeys } from '@/shared/lib/engine';
-import { courseCompositeId } from '@/shared/lib/progress';
+import { courseCompositeId, isLessonLockedOnMap } from '@/shared/lib/progress';
 import { useProgressStore } from '@/shared/lib/store/progress-store';
 import { useDocumentTitle } from '@/shared/lib/use-document-title';
 import { Button, Icon } from '@/shared/ui/kit';
@@ -83,12 +83,26 @@ export function LessonPage() {
     return state.byCourseId[resolved]?.shownRecallKeys ?? EMPTY_RECALL_KEYS;
   });
 
-  useDocumentTitle(lesson?.title);
-
   const resolvedCourseId = useMemo(() => {
     if (roleId && stackId) return courseCompositeId(roleId, stackId);
     return '';
   }, [roleId, stackId]);
+
+  const progressRecord = useProgressStore((state) =>
+    resolvedCourseId ? state.byCourseId[resolvedCourseId] : undefined,
+  );
+  const coursePreview = useMemo(
+    () => (roleId && stackId ? getCourseByRoleStack(roleId, stackId) : undefined),
+    [roleId, stackId],
+  );
+  const lessonLocked = Boolean(
+    lesson &&
+    lessonId &&
+    coursePreview &&
+    isLessonLockedOnMap(coursePreview, progressRecord, lessonId),
+  );
+
+  useDocumentTitle(lesson?.title);
 
   const poolContext = useMemo(() => {
     if (!lessonId || !roleId || !stackId) return undefined;
@@ -121,16 +135,24 @@ export function LessonPage() {
   }, [roleId, stackId, lessonId]);
 
   useEffect(() => {
-    if (!lesson || !lessonId || !resolvedCourseId) return;
-    const preview = roleId && stackId ? getCourseByRoleStack(roleId, stackId) : undefined;
+    if (!lesson || !lessonId || !resolvedCourseId || lessonLocked) return;
     markLessonStarted({
       courseId: resolvedCourseId,
-      roleId: preview?.roleId ?? roleId ?? '',
-      stackId: preview?.stackId ?? stackId ?? '',
-      title: preview?.title ?? lesson.title,
+      roleId: coursePreview?.roleId ?? roleId ?? '',
+      stackId: coursePreview?.stackId ?? stackId ?? '',
+      title: coursePreview?.title ?? lesson.title,
       lessonId,
     });
-  }, [lesson, lessonId, markLessonStarted, resolvedCourseId, roleId, stackId]);
+  }, [
+    coursePreview,
+    lesson,
+    lessonId,
+    lessonLocked,
+    markLessonStarted,
+    resolvedCourseId,
+    roleId,
+    stackId,
+  ]);
 
   const goTo = useCallback((nextIndex: number) => {
     setIndex(nextIndex);
@@ -256,6 +278,7 @@ export function LessonPage() {
   });
 
   if (redirectTo) return <Navigate to={redirectTo} replace />;
+  if (lessonLocked) return <Navigate to={coursePath} replace />;
 
   const hasCourseContext = Boolean(roleId && stackId);
 

@@ -23,7 +23,7 @@ export type UnitItemPreview = {
   titleEn: string;
   /** Placeholder until Dexie: completed steps / total steps. */
   progress: LessonProgress;
-  /** Locked until the previous unit is done. */
+  /** Locked until the previous lesson in the same unit is completed. */
   locked?: boolean;
   /** When true, the tile opens the lesson player. */
   playable?: boolean;
