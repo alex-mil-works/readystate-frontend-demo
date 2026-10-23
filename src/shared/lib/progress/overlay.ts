@@ -1,6 +1,8 @@
 import {
   type CoursePreview,
+  type LessonGroupPreview,
   type LessonProgress,
+  type StagePreview,
   type UnitItemPreview,
   flattenStagesToUnits,
 } from '@/shared/config/course-model';
@@ -20,31 +22,51 @@ function overlayItemProgress(
 }
 
 /**
- * Within a unit: first lesson is always open; each next lesson unlocks after the previous is completed.
- * Stages stay fully visible. Lessons already started/completed stay open (legacy progress).
+ * Sequential unlock inside one stage (document order across units → lessons).
+ * Stages stay fully visible; the first lesson of each stage is open.
+ * Later units/lessons unlock only after the previous lesson is completed.
+ * Already started/completed lessons stay open (legacy progress).
  */
-function applyUnitLessonLocks(
-  items: UnitItemPreview[],
+function applyStageSequentialLocks(
+  stage: StagePreview,
   record: CourseProgressRecord | undefined,
-): UnitItemPreview[] {
+): LessonGroupPreview[] {
   const completed = new Set(record?.completedLessonIds ?? []);
   const started = new Set(record?.startedLessonIds ?? []);
 
-  return items.map((item, index) => {
-    const progress = overlayItemProgress(item, record);
-    const playable = item.playable !== false;
-
-    if (index === 0) {
-      return { ...item, progress, locked: false, playable };
-    }
-
-    const previous = items[index - 1];
-    const previousDone = previous ? completed.has(previous.id) : false;
-    const selfOpen = completed.has(item.id) || started.has(item.id);
-    const locked = !(previousDone || selfOpen);
-
-    return { ...item, progress, locked, playable };
+  const flat: Array<{ groupIndex: number; itemIndex: number; item: UnitItemPreview }> = [];
+  stage.groups.forEach((group, groupIndex) => {
+    group.items.forEach((item, itemIndex) => {
+      flat.push({ groupIndex, itemIndex, item });
+    });
   });
+
+  const lockedById = new Map<string, boolean>();
+  flat.forEach((entry, index) => {
+    const playable = entry.item.playable !== false;
+    if (!playable) {
+      lockedById.set(entry.item.id, true);
+      return;
+    }
+    if (index === 0) {
+      lockedById.set(entry.item.id, false);
+      return;
+    }
+    const previous = flat[index - 1]?.item;
+    const previousDone = previous ? completed.has(previous.id) : false;
+    const selfOpen = completed.has(entry.item.id) || started.has(entry.item.id);
+    lockedById.set(entry.item.id, !(previousDone || selfOpen));
+  });
+
+  return stage.groups.map((group) => ({
+    ...group,
+    items: group.items.map((item) => ({
+      ...item,
+      progress: overlayItemProgress(item, record),
+      locked: lockedById.get(item.id) === true,
+      playable: item.playable !== false,
+    })),
+  }));
 }
 
 /** Merge local lesson progress + sequential locks onto a compiled course preview. */
@@ -54,10 +76,7 @@ export function overlayCourseProgress(
 ): CoursePreview {
   const stages = course.stages.map((stage) => ({
     ...stage,
-    groups: stage.groups.map((group) => ({
-      ...group,
-      items: applyUnitLessonLocks(group.items, record),
-    })),
+    groups: applyStageSequentialLocks(stage, record),
   }));
 
   return {
