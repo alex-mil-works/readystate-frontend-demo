@@ -66,7 +66,7 @@ Public demo: [readystate-frontend-demo.vercel.app](https://readystate-frontend-d
 
 Full checklist: [`.github/DEPLOY.md`](.github/DEPLOY.md)
 
-Local authoring uses `.env` (see [`.env.example`](.env.example)). Production builds use GitHub Variables (`VITE_CONTENT_API_URL`) and Secrets (`VITE_SITE_PASSWORD`, `VERCEL_*`).
+Local authoring uses `.env` (see [`.env.example`](.env.example)). Production builds use GitHub Variable `VITE_CONTENT_API_URL` and Secrets (`VERCEL_*`). Unlock code is backend Secret `ACCESS_CODE`.
 
 ## Feature-Sliced Design
 
@@ -131,7 +131,7 @@ Query params are reserved for other UI state (not role/stack).
 
 ## Notes
 
-- Progress: Dexie (IndexedDB) + Settings JSON export/import (replace-all). Soft demo gate via `VITE_SITE_PASSWORD` (client bundle only).
+- Progress: Dexie (IndexedDB) + Settings JSON export/import (replace-all). Public demo = first stage from API; full unlock via Settings → code (BE `ACCESS_CODE`).
 - Gate = engine progression idea, not a lesson tile. No checkpoint in the map.
 - **Warmth** (map indicator): knowledge “temperature” from last lesson activity (`lessonTimes` in progress).
   - Bands: `hot` (&lt;3d) · `warm` (&lt;14d) · `cold` (≥14d) · none if not started

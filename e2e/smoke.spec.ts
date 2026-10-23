@@ -1,14 +1,6 @@
 import { type Page, expect, test } from '@playwright/test';
 
-/** Soft site gate uses sessionStorage; unlock so smoke runs with or without VITE_SITE_PASSWORD. */
-async function unlockSiteGate(page: Page) {
-  await page.addInitScript(() => {
-    sessionStorage.setItem('readystate-site-gate', 'ok');
-  });
-}
-
 async function seedLastWorkspace(page: Page) {
-  await unlockSiteGate(page);
   await page.addInitScript(() => {
     localStorage.setItem(
       'readystate-workspace-prefs',
@@ -18,7 +10,6 @@ async function seedLastWorkspace(page: Page) {
 }
 
 async function clearWorkspace(page: Page) {
-  await unlockSiteGate(page);
   await page.addInitScript(() => {
     localStorage.removeItem('readystate-workspace-prefs');
   });
@@ -30,9 +21,6 @@ function firstLessonLink(page: Page) {
 }
 
 test.describe('smoke', () => {
-  test.beforeEach(async ({ page }) => {
-    await unlockSiteGate(page);
-  });
   test('home redirects to last workspace and shows course map', async ({ page }) => {
     await seedLastWorkspace(page);
     await page.goto('/');

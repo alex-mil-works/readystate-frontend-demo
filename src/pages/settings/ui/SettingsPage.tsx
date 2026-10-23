@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react';
+import { type FormEvent, useRef, useState, useSyncExternalStore } from 'react';
 import { Link } from 'react-router';
 
 import { getCourseByRoleStack } from '@/shared/config';
-import { lockSiteGate } from '@/shared/lib/site-gate';
+import { lockAccess, unlockWithCode } from '@/shared/content/load-remote';
+import { getAccessToken, isDemoMode, subscribeAccess } from '@/shared/lib/access';
 import {
   type CourseProgressRecord,
   listCoursesInProgress,
@@ -44,9 +45,7 @@ function downloadJson(filename: string, contents: string) {
   URL.revokeObjectURL(url);
 }
 
-const SITE_PASSWORD_CONFIGURED = Boolean(String(import.meta.env.VITE_SITE_PASSWORD ?? '').trim());
-
-/** Theme lives in the header; this page lists local progress, transfer, and session. */
+/** Theme lives in the header; this page lists access, local progress, and transfer. */
 export function SettingsPage() {
   useDocumentTitle('Настройки');
   const byCourseId = useProgressStore((state) => state.byCourseId);
@@ -57,8 +56,18 @@ export function SettingsPage() {
   const lastStackId = useWorkspacePrefsStore((s) => s.lastStackId);
   const setLastWorkspace = useWorkspacePrefsStore((s) => s.setLastWorkspace);
   const courses = listCoursesInProgress(byCourseId);
+  const demo = useSyncExternalStore(subscribeAccess, isDemoMode, () => true);
+  const hasToken = useSyncExternalStore(
+    subscribeAccess,
+    () => Boolean(getAccessToken()),
+    () => false,
+  );
+
+  const [unlockCode, setUnlockCode] = useState('');
+  const [unlockBusy, setUnlockBusy] = useState(false);
+  const [unlockMessage, setUnlockMessage] = useState<string | null>(null);
   const [pendingResetCourseId, setPendingResetCourseId] = useState<string | null>(null);
-  const [pendingLogout, setPendingLogout] = useState(false);
+  const [pendingLock, setPendingLock] = useState(false);
   const [pendingImport, setPendingImport] = useState<string | null>(null);
   const [transferMessage, setTransferMessage] = useState<string | null>(null);
   const [transferBusy, setTransferBusy] = useState(false);
@@ -88,9 +97,41 @@ export function SettingsPage() {
     setPendingResetCourseId(null);
   };
 
-  const confirmLogout = () => {
-    lockSiteGate();
-    setPendingLogout(false);
+  const confirmLock = () => {
+    setPendingLock(false);
+    setUnlockBusy(true);
+    setUnlockMessage(null);
+    void lockAccess()
+      .then(() => {
+        setUnlockCode('');
+        setUnlockMessage('Полный доступ сброшен. Снова доступен демо-фрагмент.');
+      })
+      .catch((error: unknown) => {
+        setUnlockMessage(error instanceof Error ? error.message : 'Не удалось сбросить доступ.');
+      })
+      .finally(() => {
+        setUnlockBusy(false);
+      });
+  };
+
+  const handleUnlock = (event: FormEvent) => {
+    event.preventDefault();
+    setUnlockBusy(true);
+    setUnlockMessage(null);
+    void unlockWithCode(unlockCode)
+      .then(() => {
+        setUnlockCode('');
+        setUnlockMessage('Полный доступ открыт.');
+      })
+      .catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : 'Неверный код';
+        setUnlockMessage(
+          message.includes('401') || message.includes('invalid_code') ? 'Неверный код' : message,
+        );
+      })
+      .finally(() => {
+        setUnlockBusy(false);
+      });
   };
 
   const handleSetPrimary = (roleId: string, stackId: string, title: string) => {
@@ -148,6 +189,51 @@ export function SettingsPage() {
       <h1 className="m-0 text-3xl font-medium tracking-tight">Настройки</h1>
 
       <section className="mt-8">
+        <h2 className="text-foreground m-0 text-base font-medium">Доступ</h2>
+        <p className="text-muted-foreground mt-1.5 mb-0 text-sm leading-relaxed">
+          {demo
+            ? 'Сейчас открыт демо-фрагмент (первый этап курса). Введите код, чтобы загрузить весь контент.'
+            : 'Полный курс загружен на этом устройстве.'}
+        </p>
+        {demo ? (
+          <form className="mt-4 flex max-w-sm flex-col gap-3" onSubmit={handleUnlock}>
+            <label className="text-foreground text-sm font-medium" htmlFor="access-code">
+              Код доступа
+            </label>
+            <input
+              id="access-code"
+              type="password"
+              autoComplete="off"
+              value={unlockCode}
+              disabled={unlockBusy}
+              onChange={(event) => setUnlockCode(event.target.value)}
+              className="border-input bg-background text-foreground h-9 w-full rounded-4xl border px-3 text-sm outline-none"
+            />
+            <Button type="submit" disabled={unlockBusy || unlockCode.trim() === ''}>
+              Открыть полный доступ
+            </Button>
+          </form>
+        ) : (
+          <div className="mt-4">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={unlockBusy || !hasToken}
+              onClick={() => setPendingLock(true)}
+            >
+              Сбросить полный доступ
+            </Button>
+          </div>
+        )}
+        {unlockMessage ? (
+          <p className="text-muted-foreground mt-3 mb-0 text-sm" role="status">
+            {unlockMessage}
+          </p>
+        ) : null}
+      </section>
+
+      <section className="mt-10">
         <h2 className="text-foreground m-0 text-base font-medium">Курсы</h2>
         {courses.length === 0 && !primaryOnly ? (
           <p className="text-muted-foreground mt-3 mb-0 text-sm leading-relaxed">
@@ -272,17 +358,6 @@ export function SettingsPage() {
         ) : null}
       </section>
 
-      <section className="border-border mt-12 border-t pt-8">
-        <h2 className="text-foreground m-0 text-base font-medium">Сессия</h2>
-        <p className="text-muted-foreground mt-1.5 mb-3 text-sm leading-relaxed">
-          Выйти из текущей сессии. Прогресс и основной курс не затрагиваются.
-          {SITE_PASSWORD_CONFIGURED ? ' Потребуется снова ввести пароль.' : null}
-        </p>
-        <Button type="button" variant="outline" size="sm" onClick={() => setPendingLogout(true)}>
-          Выйти
-        </Button>
-      </section>
-
       <Dialog
         open={pendingResetCourseId !== null}
         onOpenChange={(open) => {
@@ -293,8 +368,7 @@ export function SettingsPage() {
           <DialogHeader>
             <DialogTitle>Сбросить прогресс курса?</DialogTitle>
             <DialogDescription>
-              Удалятся отметки по курсу «{pendingRecord?.title ?? ''}». Основной курс и вход не
-              изменятся.
+              Удалятся отметки по курсу «{pendingRecord?.title ?? ''}». Основной курс не изменится.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -307,24 +381,22 @@ export function SettingsPage() {
       </Dialog>
 
       <Dialog
-        open={pendingLogout}
+        open={pendingLock}
         onOpenChange={(open) => {
-          if (!open) setPendingLogout(false);
+          if (!open) setPendingLock(false);
         }}
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Выйти из сессии?</DialogTitle>
+            <DialogTitle>Сбросить полный доступ?</DialogTitle>
             <DialogDescription>
-              {SITE_PASSWORD_CONFIGURED
-                ? 'Потребуется снова ввести пароль. Прогресс и основной курс останутся на устройстве.'
-                : 'Сессия будет сброшена. Прогресс и основной курс останутся на устройстве.'}
+              Курс снова загрузится в демо-режиме (первый этап). Прогресс на устройстве останется.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <DialogClose render={<Button type="button" variant="outline" />}>Отмена</DialogClose>
-            <Button type="button" variant="destructive" onClick={confirmLogout}>
-              Да, выйти
+            <Button type="button" variant="destructive" onClick={confirmLock}>
+              Да, сбросить доступ
             </Button>
           </DialogFooter>
         </DialogContent>
