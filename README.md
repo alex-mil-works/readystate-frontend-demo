@@ -72,14 +72,14 @@ Local authoring uses `.env` (see [`.env.example`](.env.example)). Production bui
 
 Import only downward:
 
-| Layer      | Role                                                            | Now                                                     |
-| ---------- | --------------------------------------------------------------- | ------------------------------------------------------- |
-| `app`      | bootstrap, router, providers, layouts, global styles            | `AppChromeLayout` wraps chrome routes                   |
-| `pages`    | route screens (no `@/app` imports)                              | `home`, `onboarding`, `lesson`, `settings`, `not-found` |
-| `widgets`  | large UI blocks                                                 | `course-map`                                            |
-| `features` | user actions                                                    | `select-role-stack`                                     |
-| `entities` | business entities                                               | `discipline`                                            |
-| `shared`   | UI kit, utils, stores, api, validation, config, content, engine | yes (`pickRecall` in `lib/engine`)                      |
+| Layer      | Role                                                            | Now                                                               |
+| ---------- | --------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `app`      | bootstrap, router, providers, layouts, global styles            | `AppChromeLayout` wraps chrome routes                             |
+| `pages`    | route screens (no `@/app` imports)                              | `home`, `onboarding`, `lesson`, `review`, `settings`, `not-found` |
+| `widgets`  | large UI blocks                                                 | `course-map` (tiles, focus stage, `MapReviewBar`)                 |
+| `features` | user actions                                                    | `select-role-stack`                                               |
+| `entities` | business entities                                               | `discipline`                                                      |
+| `shared`   | UI kit, utils, stores, api, validation, config, content, engine | yes (`pickRecall` in `lib/engine`)                                |
 
 Inside a slice: `ui/` · `model/` · `api/` · `lib/` as needed.
 
@@ -97,7 +97,7 @@ Inside a slice: `ui/` · `model/` · `api/` · `lib/` as needed.
 ```text
 src/
   app/          # router, AppChromeLayout, providers, styles
-  pages/        # home | onboarding | lesson | settings | not-found
+  pages/        # home | onboarding | lesson | review | settings | not-found
   widgets/      # course-map
   features/     # select-role-stack
   entities/     # discipline
@@ -116,7 +116,8 @@ __tests__/
 | `/onboarding`                                 | Mini pick role/stack → course map         |
 | `/courses/:roleId/:stackId`                   | Map (requires saved primary workspace)    |
 | `/courses/:roleId/:stackId/lessons/:lessonId` | Lesson (requires saved primary workspace) |
-| `/settings`                                   | Progress + transfer (same gate)           |
+| `/courses/:roleId/:stackId/review`            | Review session (due Recall/Speak)         |
+| `/settings`                                   | Progress, transfer, curriculum unlock     |
 | `*` (unmatched)                               | Soft 404 → link home                      |
 
 Query params are reserved for other UI state (not role/stack).
@@ -131,23 +132,23 @@ Query params are reserved for other UI state (not role/stack).
 
 ## Notes
 
-- Progress: Dexie (IndexedDB) + Settings JSON export/import (replace-all). Public demo = first stage from API; full unlock via Settings → code (BE `ACCESS_CODE`).
+- Progress: Dexie (IndexedDB) + Settings JSON export/import (replace-all). Public demo = first playable stage from API; full curriculum via Settings unlock (BE `ACCESS_CODE` → bearer). Locally, unset `ACCESS_CODE` = full course (prod deploy requires the secret).
+- Map: tiles only; one focus stage expands on visit. Action tile: «Продолжить урок» / «Начать урок» (no mid-lesson resume). Lessons unlock in document order inside each stage.
+- **Повторение** (`MapReviewBar`): due count, warmth legend, differentiated empty hints (no completed lesson / next due date / generic). After demo first stage: link «Открыть полный курс в настройках».
 - Gate = engine progression idea, not a lesson tile. No checkpoint in the map.
 - **Warmth** (map indicator): knowledge “temperature” from last lesson activity (`lessonTimes` in progress).
   - Bands: `hot` (&lt;3d) · `warm` (&lt;14d) · `cold` (≥14d) · none if not started
-  - Dot next to lesson title (grid/list) and stage title (coolest lesson in stage)
-  - In-progress reopen refreshes activity; complete sets `completedAt` (re-complete refreshes)
+  - Dot next to lesson title and stage title (coolest lesson in stage)
   - Thresholds: `WARMTH_HOT_MS` / `WARMTH_WARM_MS` in `src/shared/lib/progress/warmth.ts`
-- **Recall:** lesson keeps ≤1 inline Recall; bulk lives in unit/stage/course pools. After a lesson: optional +2 from the unit pool (`pickRecall`). Review/Continue (next) deals due Recall/Speak from pools.
+- **Recall / review:** ≤1 inline Recall per lesson; pools hold the rest. Post-lesson +2 marks `markRecallShown` per shown card. Review packs due Recall/Speak (eligible when every `reinforces` lesson is completed); session size 10; intervals 1d → 3d → 7d.
 - Step roles (EN pills): Read · Solve · Recall · Speak.
 - Brand: inline `ReadyState | …` in header (slogan hidden below `sm`); soft 404 for unmatched routes.
-- Unknown `/courses/:role/:stack` ids → «Курс не найден» (no silent redirect to default).
-- Warmth legend strip under role/stack («Повторение» + phrases).
+- Unknown `/courses/:role/:stack` ids → «Курс не найден» (no silent redirect to default). Unavailable stacks are disabled (no «Скоро» badge).
 - Playwright smoke: `yarn test:e2e` (system Chrome on macOS 12; Vite binds `127.0.0.1:5173`).
 - **Content pipeline:**
   - Backend owns committed `.courses/` + compiler → `artifacts/`
-  - FE loads the full curriculum at runtime (`ContentBootstrap`); Dexie unchanged
-  - Access limits on the API come later
+  - FE loads curriculum at runtime (`ContentBootstrap`); Dexie unchanged
+  - Demo vs full is decided by the content API + unlock token (not a second FE build)
   - Unit tests seed `__tests__/fixtures/courses/` (no live API required)
 - Flag: `VITE_CONTENT_API_URL`. See [`.github/DEPLOY.md`](.github/DEPLOY.md).
 - Tests: external `vitest.config.ts`, environment `happy-dom`, `__tests__/`; e2e in `e2e/`.
@@ -181,4 +182,6 @@ Query params are reserved for other UI state (not role/stack).
 | 2026-08 | GitHub Actions CI + manual Vercel deploy; env in GitHub (not Vercel dashboard)            |
 | 2026-10 | React S02 (L017–L028): async, event loop, DOM, fetch; S01 `this` + `reinforces` fixes     |
 | 2026-10 | Authoring + compiler on BE; FE fetches `/v1/courses`; dropped `courses-demo`              |
-| Next    | Host private BE; access limits later; then S03 TypeScript                                 |
+| 2026-10 | Demo = first stage; Settings unlock; sequential locks; tiles + focus stage; review MVP    |
+| 2026-11 | Habit UX: Continue/Start tile, review empty hints, +2 per-card shown, demo unlock nudge   |
+| Next    | Author S04 practice; content roll-out only from struggle; Flask/Express after STATUS gate |

@@ -20,6 +20,7 @@ const { demoPool } = vi.hoisted(() => ({
         { id: 'b', text: 'No' },
       ],
       explain: 'Yes.',
+      reinforces: ['L001-js-values-model'],
       scope: 'unit' as const,
       courseId: 'frontend/react',
       stageId: 'S01',
@@ -37,6 +38,7 @@ const { demoPool } = vi.hoisted(() => ({
         { id: 'b', text: 'Beta' },
       ],
       explain: 'Alpha.',
+      reinforces: ['L001-js-values-model'],
       scope: 'unit' as const,
       courseId: 'frontend/react',
       stageId: 'S01',
@@ -75,8 +77,8 @@ describe('ReviewPage', () => {
           roleId: 'frontend',
           stackId: 'react',
           title: 'React Frontend',
-          startedLessonIds: [],
-          completedLessonIds: [],
+          startedLessonIds: ['L001-js-values-model'],
+          completedLessonIds: ['L001-js-values-model'],
           lessonTimes: {},
           shownRecallKeys: [],
           recallItems: {},
@@ -129,14 +131,40 @@ describe('ReviewPage', () => {
           roleId: 'frontend',
           stackId: 'react',
           title: 'React Frontend',
-          startedLessonIds: [],
-          completedLessonIds: [],
+          startedLessonIds: ['L001-js-values-model'],
+          completedLessonIds: ['L001-js-values-model'],
           lessonTimes: {},
           shownRecallKeys: [],
           recallItems: {
             'uid-review-1': { lastShownAt: 1, showCount: 1, dueAt: future },
             'uid-review-2': { lastShownAt: 1, showCount: 1, dueAt: future },
           },
+          updatedAt: Date.now(),
+        },
+      },
+    });
+
+    renderReview();
+
+    await waitFor(() => {
+      expect(screen.getByText('Map')).toBeInTheDocument();
+    });
+  });
+
+  it('redirects to the map when no lessons are completed yet', async () => {
+    useProgressStore.setState({
+      hydrated: true,
+      byCourseId: {
+        'frontend/react': {
+          courseId: 'frontend/react',
+          roleId: 'frontend',
+          stackId: 'react',
+          title: 'React Frontend',
+          startedLessonIds: [],
+          completedLessonIds: [],
+          lessonTimes: {},
+          shownRecallKeys: [],
+          recallItems: {},
           updatedAt: Date.now(),
         },
       },

@@ -65,10 +65,12 @@ export function ReviewPage() {
 
   useEffect(() => {
     if (!hydrated || !roleId || !stackId || !courseId) return;
+    const record = useProgressStore.getState().byCourseId[courseId];
     const pool = getCourseReviewPoolByRoleStack(roleId, stackId);
     const session = pickReviewSession({
       pool,
-      scheduleByKey: useProgressStore.getState().byCourseId[courseId]?.recallItems ?? {},
+      completedLessonIds: record?.completedLessonIds ?? [],
+      scheduleByKey: record?.recallItems ?? {},
     });
     setCards(session);
     setIndex(0);

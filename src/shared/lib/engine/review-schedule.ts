@@ -32,3 +32,34 @@ export function isRecallDue(state: RecallScheduleState | undefined, now = Date.n
   if (state.dueAt === null || state.dueAt === undefined) return true;
   return state.dueAt <= now;
 }
+
+/** Soonest future dueAt among scheduled items (undefined if none). */
+export function earliestFutureDueAt(
+  scheduleByKey: Record<string, RecallScheduleState>,
+  now = Date.now(),
+): number | undefined {
+  let soonest: number | undefined;
+  for (const state of Object.values(scheduleByKey)) {
+    if (typeof state.dueAt !== 'number' || state.dueAt <= now) continue;
+    if (soonest === undefined || state.dueAt < soonest) soonest = state.dueAt;
+  }
+  return soonest;
+}
+
+export type ReviewEmptyKind = 'no_completed' | 'scheduled' | 'generic';
+
+/** Why the review CTA is empty (caller already knows dueCount === 0). */
+export function resolveReviewEmptyKind(options: {
+  completedLessonIds: readonly string[];
+  scheduleByKey: Record<string, RecallScheduleState>;
+  now?: number;
+}): { kind: ReviewEmptyKind; nextDueAt?: number } {
+  if (options.completedLessonIds.length === 0) {
+    return { kind: 'no_completed' };
+  }
+  const nextDueAt = earliestFutureDueAt(options.scheduleByKey, options.now);
+  if (nextDueAt !== undefined) {
+    return { kind: 'scheduled', nextDueAt };
+  }
+  return { kind: 'generic' };
+}

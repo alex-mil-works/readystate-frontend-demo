@@ -50,7 +50,7 @@ export function courseForSearch(roleId: string, stackId: string): CoursePreview 
 export type CourseWorkspaceState =
   { kind: 'ready'; course: CoursePreview } | { kind: 'coming_soon' } | { kind: 'missing_bundle' };
 
-/** Available stack without compiled JSON is a load error; unavailable stack stays «Скоро». */
+/** Available stack without compiled JSON is a load error; unavailable stack stays coming_soon. */
 export function resolveCourseWorkspace(
   roleId: string,
   stackId: string,

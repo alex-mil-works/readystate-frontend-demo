@@ -15,6 +15,68 @@ async function clearWorkspace(page: Page) {
   });
 }
 
+/** Seed a completed first lesson so review has eligible pool cards. */
+async function seedCompletedFirstLesson(page: Page) {
+  await page.goto('/courses/frontend/react');
+  await expect(firstLessonLink(page)).toBeVisible();
+
+  await page.evaluate(() => {
+    type IdbOpenRequest = {
+      onerror: ((ev: unknown) => void) | null;
+      onsuccess: ((ev: unknown) => void) | null;
+      error: Error | null;
+      result: {
+        close: () => void;
+        transaction: (
+          storeNames: string[],
+          mode: 'readonly' | 'readwrite',
+        ) => {
+          oncomplete: ((ev: unknown) => void) | null;
+          onerror: ((ev: unknown) => void) | null;
+          error: Error | null;
+          objectStore: (name: string) => { put: (value: unknown) => void };
+        };
+      };
+    };
+    const idb = (globalThis as unknown as { indexedDB: { open: (name: string) => IdbOpenRequest } })
+      .indexedDB;
+    return new Promise<void>((resolve, reject) => {
+      const request = idb.open('readystate-progress');
+      request.onerror = () => reject(request.error ?? new Error('indexedDB open failed'));
+      request.onsuccess = () => {
+        const db = request.result;
+        try {
+          const tx = db.transaction(['courses', 'lessons'], 'readwrite');
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onerror = () => reject(tx.error ?? new Error('indexedDB write failed'));
+          tx.objectStore('courses').put({
+            courseId: 'frontend/react',
+            roleId: 'frontend',
+            stackId: 'react',
+            title: 'React Frontend',
+            updatedAt: Date.now(),
+          });
+          tx.objectStore('lessons').put({
+            courseId: 'frontend/react',
+            lessonId: 'L001-js-values-model',
+            status: 'completed',
+            startedAt: Date.now() - 1_000,
+            completedAt: Date.now(),
+          });
+        } catch (error) {
+          db.close();
+          reject(error);
+        }
+      };
+    });
+  });
+
+  await page.reload();
+}
+
 /** First lesson on the React map — confirms compiled demo JSON loaded. */
 function firstLessonLink(page: Page) {
   return page.getByRole('link', { name: /модель значений и динамическая типизация/i });
@@ -38,6 +100,8 @@ test.describe('smoke', () => {
     await page.goto('/');
 
     await expect(page).toHaveURL(/\/onboarding\/?$/);
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.getByRole('button', { name: 'К выбору курса' }).click();
     const start = page.getByRole('button', { name: 'Начать' });
     await expect(start).toBeEnabled();
     await start.click();
@@ -88,7 +152,7 @@ test.describe('smoke', () => {
 
   test('opens review from the map CTA and returns to the map', async ({ page }) => {
     await seedLastWorkspace(page);
-    await page.goto('/courses/frontend/react');
+    await seedCompletedFirstLesson(page);
 
     const review = page.getByRole('button', { name: /Повторение \(\d+\)/ });
     await expect(review).toBeVisible();

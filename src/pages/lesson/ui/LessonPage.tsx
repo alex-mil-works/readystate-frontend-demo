@@ -75,6 +75,7 @@ export function LessonPage() {
   const [bonusMaxReached, setBonusMaxReached] = useState(0);
   const [bonusAnswers, setBonusAnswers] = useState<Record<string, string>>({});
   const scrollerRef = useRef<HTMLElement>(null);
+  const bonusMarkedKeysRef = useRef(new Set<string>());
   const markLessonStarted = useProgressStore((state) => state.markLessonStarted);
   const markLessonCompleted = useProgressStore((state) => state.markLessonCompleted);
   const markRecallShown = useProgressStore((state) => state.markRecallShown);
@@ -179,19 +180,43 @@ export function LessonPage() {
 
   const startBonusRecall = useCallback(() => {
     if (availableBonus.length === 0) return;
+    bonusMarkedKeysRef.current = new Set();
     setBonusCards(availableBonus);
     setBonusIndex(0);
     setBonusMaxReached(0);
     setBonusAnswers({});
-    markRecallShown(resolvedCourseId, poolActivityKeys(availableBonus));
-  }, [availableBonus, markRecallShown, resolvedCourseId]);
+  }, [availableBonus]);
 
   const finishBonusRecall = useCallback(() => {
     setBonusCards(null);
     setBonusIndex(0);
     setBonusMaxReached(0);
     setBonusAnswers({});
+    bonusMarkedKeysRef.current = new Set();
   }, []);
+
+  useEffect(() => {
+    if (!bonusCards || !resolvedCourseId || !roleId || !stackId) return;
+    const currentBonus = bonusCards[bonusIndex];
+    if (!currentBonus) return;
+    const key = poolActivityKeys([currentBonus])[0];
+    if (!key || bonusMarkedKeysRef.current.has(key)) return;
+    bonusMarkedKeysRef.current.add(key);
+    markRecallShown(resolvedCourseId, [key], {
+      roleId,
+      stackId,
+      title: coursePreview?.title ?? lesson?.title ?? resolvedCourseId,
+    });
+  }, [
+    bonusCards,
+    bonusIndex,
+    coursePreview?.title,
+    lesson?.title,
+    markRecallShown,
+    resolvedCourseId,
+    roleId,
+    stackId,
+  ]);
 
   const goNextBonus = useCallback(() => {
     if (!bonusCards) return;

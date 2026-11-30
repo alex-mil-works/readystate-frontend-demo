@@ -3,7 +3,11 @@ import { describe, expect, it } from 'vitest';
 import type { CoursePreview } from '@/shared/config';
 import type { CourseProgressRecord } from '@/shared/lib/progress';
 
-import { findContinueLessonTarget, lessonDomId } from '@/widgets/course-map/lib/continue-lesson';
+import {
+  findContinueLessonTarget,
+  findMapActionTarget,
+  lessonDomId,
+} from '@/widgets/course-map/lib/continue-lesson';
 
 const course: CoursePreview = {
   id: 'frontend/react',
@@ -75,6 +79,40 @@ describe('findContinueLessonTarget', () => {
     expect(findContinueLessonTarget(course, record)).toEqual({
       lessonId: 'L002',
       stageId: 'S01',
+    });
+  });
+});
+
+describe('findMapActionTarget', () => {
+  it('returns start on the first incomplete playable when nothing is in progress', () => {
+    expect(findMapActionTarget(course, undefined)).toEqual({
+      lessonId: 'L001',
+      stageId: 'S01',
+      kind: 'start',
+    });
+  });
+
+  it('prefers continue over start when a lesson is in progress', () => {
+    const record: CourseProgressRecord = {
+      courseId: 'frontend/react',
+      roleId: 'frontend',
+      stackId: 'react',
+      title: 'React Frontend',
+      startedLessonIds: ['L002'],
+      completedLessonIds: ['L001'],
+      lessonTimes: {
+        L001: { startedAt: 5, completedAt: 8 },
+        L002: { startedAt: 20 },
+      },
+      shownRecallKeys: [],
+      recallItems: {},
+      updatedAt: 30,
+    };
+
+    expect(findMapActionTarget(course, record)).toEqual({
+      lessonId: 'L002',
+      stageId: 'S01',
+      kind: 'continue',
     });
   });
 });

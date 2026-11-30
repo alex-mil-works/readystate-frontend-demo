@@ -1,12 +1,12 @@
-import { useEffect, useMemo } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { useEffect, useMemo, useSyncExternalStore } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
 
 import { getCourseReviewPoolByRoleStack } from '@/shared/content/generated';
-import { countDueReviewCards } from '@/shared/lib/engine';
+import { isDemoMode, subscribeAccess } from '@/shared/lib/access';
+import { countDueReviewCards, resolveReviewEmptyKind } from '@/shared/lib/engine';
 import { courseCompositeId } from '@/shared/lib/progress';
 import { useProgressStore } from '@/shared/lib/store/progress-store';
 import { useDocumentTitle } from '@/shared/lib/use-document-title';
-import { Button } from '@/shared/ui/kit';
 
 import { DISCIPLINE_ROLES, getRoleById } from '@/entities/discipline';
 
@@ -18,8 +18,9 @@ import {
   stackAfterRoleChange,
 } from '@/features/select-role-stack';
 
-import { CourseMap, CourseMapViewToolbar, WarmthLegend } from '@/widgets/course-map';
-import { findContinueLessonTarget, lessonDomId } from '@/widgets/course-map/lib/continue-lesson';
+import { CourseMap, MapReviewBar } from '@/widgets/course-map';
+import { findMapActionTarget, lessonDomId } from '@/widgets/course-map/lib/continue-lesson';
+import { shouldShowDemoUnlockNudge } from '@/widgets/course-map/lib/demo-unlock-nudge';
 
 import { InvalidWorkspacePage } from '@/pages/not-found';
 
@@ -75,6 +76,7 @@ function HomeWorkspace({
 }) {
   useDocumentTitle(heading);
   const navigate = useNavigate();
+  const demo = useSyncExternalStore(subscribeAccess, isDemoMode, () => true);
 
   const courseId = courseCompositeId(role.id, stack.id);
   const progressRecord = useProgressStore((s) => s.byCourseId[courseId]);
@@ -84,18 +86,42 @@ function HomeWorkspace({
     const pool = getCourseReviewPoolByRoleStack(role.id, stack.id);
     return countDueReviewCards({
       pool,
+      completedLessonIds: progressRecord?.completedLessonIds ?? [],
       scheduleByKey: progressRecord?.recallItems ?? {},
     });
-  }, [workspace.kind, role.id, stack.id, progressRecord?.recallItems]);
+  }, [
+    workspace.kind,
+    role.id,
+    stack.id,
+    progressRecord?.completedLessonIds,
+    progressRecord?.recallItems,
+  ]);
 
-  const continueTarget = useMemo(() => {
+  const actionTarget = useMemo(() => {
     if (workspace.kind !== 'ready') return null;
-    return findContinueLessonTarget(workspace.course, progressRecord);
+    return findMapActionTarget(workspace.course, progressRecord);
   }, [workspace, progressRecord]);
 
+  const reviewEmptyHint = useMemo(() => {
+    if (dueCount > 0) return undefined;
+    const empty = resolveReviewEmptyKind({
+      completedLessonIds: progressRecord?.completedLessonIds ?? [],
+      scheduleByKey: progressRecord?.recallItems ?? {},
+    });
+    if (empty.kind === 'no_completed') return 'Завершите первый урок';
+    if (empty.kind === 'scheduled' && empty.nextDueAt !== undefined) {
+      const date = new Date(empty.nextDueAt).toLocaleDateString('ru-RU', {
+        day: 'numeric',
+        month: 'long',
+      });
+      return `Следующее повторение ${date}`;
+    }
+    return 'Пока нечего повторять. Пройдите уроки или загляните позже.';
+  }, [dueCount, progressRecord?.completedLessonIds, progressRecord?.recallItems]);
+
   useEffect(() => {
-    if (!continueTarget) return;
-    const id = lessonDomId(continueTarget.lessonId);
+    if (!actionTarget) return;
+    const id = lessonDomId(actionTarget.lessonId);
     let frames = 0;
     let frame = 0;
     const tick = () => {
@@ -109,71 +135,61 @@ function HomeWorkspace({
     };
     frame = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(frame);
-  }, [continueTarget]);
+  }, [actionTarget]);
 
   const reviewPath = reviewPathForRoleStack(role.id, stack.id);
   const canReview = dueCount > 0;
+  const showUnlockNudge =
+    workspace.kind === 'ready' && shouldShowDemoUnlockNudge(demo, workspace.course, progressRecord);
 
   return (
     <div>
       <h1 className="sr-only">{heading}</h1>
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-        <div className="min-w-0 flex-1">
-          <RoleStackSelector
-            roles={DISCIPLINE_ROLES}
-            selectedRole={role}
-            selectedStack={stack}
-            onRoleSelect={onRoleSelect}
-            onStackSelect={onStackSelect}
-          />
-        </div>
-        {workspace.kind === 'ready' ? (
-          <div className="flex flex-wrap items-center justify-end gap-2 self-end sm:self-center">
-            <CourseMapViewToolbar course={workspace.course} />
-          </div>
-        ) : null}
+      <div className="min-w-0">
+        <RoleStackSelector
+          roles={DISCIPLINE_ROLES}
+          selectedRole={role}
+          selectedStack={stack}
+          onRoleSelect={onRoleSelect}
+          onStackSelect={onStackSelect}
+        />
       </div>
 
       {workspace.kind === 'ready' ? (
-        <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <WarmthLegend className="min-w-0 sm:max-w-[min(100%,36rem)]" />
-          <div className="flex w-full shrink-0 justify-stretch sm:w-auto sm:justify-end">
-            {canReview ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="w-full sm:w-auto"
-                onClick={() => void navigate(reviewPath)}
+        <div className="mt-4">
+          <MapReviewBar
+            dueCount={dueCount}
+            canReview={canReview}
+            emptyHint={reviewEmptyHint}
+            onReview={() => void navigate(reviewPath)}
+          />
+          {!canReview && reviewEmptyHint ? (
+            <p className="text-muted-foreground mt-2 mb-0 text-sm" role="status">
+              {reviewEmptyHint}
+            </p>
+          ) : null}
+          {showUnlockNudge ? (
+            <p className="mt-2 mb-0 text-sm" role="status">
+              <Link
+                to="/settings"
+                className="text-primary font-medium underline-offset-4 hover:underline"
               >
-                Повторение ({dueCount})
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="w-full sm:w-auto"
-                disabled
-                title="Пока нечего повторять. Пройдите уроки или загляните позже."
-              >
-                Повторение
-              </Button>
-            )}
-          </div>
+                Открыть полный курс в настройках
+              </Link>
+            </p>
+          ) : null}
         </div>
-      ) : null}
-
-      {!canReview && workspace.kind === 'ready' ? (
-        <p className="text-muted-foreground mt-2 mb-0 text-sm" role="status">
-          Пока нечего повторять. Пройдите уроки или загляните позже.
-        </p>
       ) : null}
 
       <div className="mt-6">
         {workspace.kind === 'ready' ? (
-          <CourseMap course={workspace.course} continueStageId={continueTarget?.stageId} />
+          <CourseMap
+            course={workspace.course}
+            continueStageId={actionTarget?.stageId}
+            actionLessonId={actionTarget?.lessonId}
+            actionKind={actionTarget?.kind}
+          />
         ) : workspace.kind === 'coming_soon' ? (
           <p className="text-muted-foreground m-0 text-sm leading-relaxed">
             Этот стек скоро появится.
