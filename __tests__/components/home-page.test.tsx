@@ -1,11 +1,15 @@
 import { MemoryRouter, Route, Routes } from 'react-router';
 
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { APP_NAME, APP_TAGLINE, APP_TAGLINE_EN } from '@/shared/config';
-import { getCourseReviewPoolByRoleStack } from '@/shared/content/generated';
+import {
+  getCompiledCourseByRoleStack,
+  getCourseReviewPoolByRoleStack,
+} from '@/shared/content/generated';
+import { setDemoMode } from '@/shared/lib/access';
 import { REVIEW_DAY_MS } from '@/shared/lib/engine';
 import { useProgressStore } from '@/shared/lib/store/progress-store';
 import { useUiPrefsStore } from '@/shared/lib/store/ui-prefs-store';
@@ -23,69 +27,74 @@ function renderHome(path = '/courses/frontend/react') {
           <Route path="/courses/:roleId/:stackId" element={<HomePage />} />
         </Route>
         <Route path="/courses/:roleId/:stackId/review" element={<div>Review route</div>} />
+        <Route path="/settings" element={<div>Settings route</div>} />
       </Routes>
     </MemoryRouter>,
   );
+}
+
+function firstStageLessonIds(): string[] {
+  const course = getCompiledCourseByRoleStack('frontend', 'react');
+  const stage = course?.stages.find((item) => item.empty !== true);
+  if (!stage) return [];
+  return stage.groups.flatMap((group) => group.items.map((item) => item.id));
 }
 
 describe('HomePage', () => {
   beforeEach(() => {
     useUiPrefsStore.setState({
       stageExpanded: {},
-      unitItemsLayout: 'micro-3',
     });
     useProgressStore.setState({ byCourseId: {}, hydrated: true });
+    setDemoMode(true);
   });
-  it('defaults to React Frontend workspace and shows the lesson map', () => {
+
+  it('defaults to React Frontend workspace and expands the first stage only', async () => {
     renderHome();
 
     expect(screen.getByText(APP_NAME)).toBeInTheDocument();
     expect(screen.getByText(APP_TAGLINE)).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('React Frontend');
     expect(screen.queryByText(APP_TAGLINE_EN)).not.toBeInTheDocument();
-    expect(screen.queryByText(/сначала выберите роль/i)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Frontend' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
     expect(screen.getByRole('button', { name: 'React' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: 'Плитка уроков' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-    expect(screen.getByRole('toolbar', { name: 'Представление карты' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /react frontend/i })).not.toBeInTheDocument();
-    expect(
-      screen.getByRole('link', { name: /модель значений и динамическая типизация/i }),
-    ).toHaveAttribute('href', '/courses/frontend/react/lessons/L001-js-values-model');
-    expect(screen.getByRole('button', { name: /настройки/i })).toHaveAttribute('href', '/settings');
-    expect(screen.getByRole('button', { name: /ядро языка javascript/i })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    );
-    expect(screen.getByRole('button', { name: /async js и runtime/i })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    );
-    expect(screen.getAllByText('Скоро').length).toBeGreaterThan(0);
-    expect(screen.getByRole('complementary', { name: 'Повторение' })).toBeInTheDocument();
-    expect(screen.getByText('недавно касались')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Свернуть всё' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-    expect(screen.queryByRole('button', { name: 'Свернуть пустые' })).not.toBeInTheDocument();
-  });
+    expect(screen.queryByRole('toolbar', { name: 'Представление карты' })).not.toBeInTheDocument();
 
-  it('collapses all stages and can expand them again', async () => {
-    const user = userEvent.setup();
-    renderHome();
-
-    await user.click(screen.getByRole('button', { name: 'Свернуть всё' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /ядро языка javascript/i })).toHaveAttribute(
+        'aria-expanded',
+        'true',
+      );
+    });
     expect(screen.getByRole('button', { name: /async js и runtime/i })).toHaveAttribute(
       'aria-expanded',
       'false',
     );
+    expect(
+      screen.getByRole('link', { name: /модель значений и динамическая типизация/i }),
+    ).toHaveAttribute('href', '/courses/frontend/react/lessons/L001-js-values-model');
+    expect(screen.getByRole('button', { name: /настройки/i })).toHaveAttribute('href', '/settings');
+    expect(screen.getByRole('button', { name: 'Angular' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Vue' })).toBeDisabled();
+    expect(screen.queryByText('Скоро')).not.toBeInTheDocument();
+    expect(screen.getByRole('complementary', { name: 'Повторение' })).toBeInTheDocument();
+  });
+
+  it('lets the learner collapse the focused stage', async () => {
+    const user = userEvent.setup();
+    renderHome();
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /ядро языка javascript/i })).toHaveAttribute(
+        'aria-expanded',
+        'true',
+      );
+    });
+
+    await user.click(screen.getByRole('button', { name: /ядро языка javascript/i }));
     expect(screen.getByRole('button', { name: /ядро языка javascript/i })).toHaveAttribute(
       'aria-expanded',
       'false',
@@ -93,23 +102,9 @@ describe('HomePage', () => {
     expect(
       screen.queryByRole('link', { name: /модель значений и динамическая типизация/i }),
     ).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Развернуть всё' })).toHaveAttribute(
-      'aria-pressed',
-      'false',
-    );
-
-    await user.click(screen.getByRole('button', { name: 'Развернуть всё' }));
-    expect(screen.getByRole('button', { name: /async js и runtime/i })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    );
-    expect(
-      screen.getByRole('link', { name: /модель значений и динамическая типизация/i }),
-    ).toBeInTheDocument();
   });
 
-  it('keeps a continue stage collapsed after the header click', async () => {
-    const user = userEvent.setup();
+  it('expands the continue stage on entry', async () => {
     useProgressStore.setState({
       hydrated: true,
       byCourseId: {
@@ -127,21 +122,20 @@ describe('HomePage', () => {
         },
       },
     });
-    useUiPrefsStore.setState({
-      stageExpanded: { 'frontend/react:S02': false },
-      unitItemsLayout: 'micro-3',
-    });
 
     renderHome();
 
-    const stage = screen.getByRole('button', { name: /async js и runtime/i });
-    expect(stage).toHaveAttribute('aria-expanded', 'true');
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /async js и runtime/i })).toHaveAttribute(
+        'aria-expanded',
+        'true',
+      );
+    });
     expect(screen.getByRole('link', { name: /состояния promise/i })).toBeInTheDocument();
-
-    await user.click(stage);
-
-    expect(stage).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('link', { name: /состояния promise/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /ядро языка javascript/i })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
   });
 
   it('switches lessons when the role changes without updating primary', async () => {
@@ -153,13 +147,14 @@ describe('HomePage', () => {
     await user.click(screen.getByRole('button', { name: 'QA Automation' }));
 
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('QA Automation (Java)');
-    expect(screen.queryByText(/сначала выберите роль/i)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Java' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.queryByRole('link', { name: /модель значений/i })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /основы синтаксиса java/i })).toHaveAttribute(
-      'href',
-      '/courses/qa-automation/java/lessons/L001-java-syntax-primitives',
-    );
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: /основы синтаксиса java/i })).toHaveAttribute(
+        'href',
+        '/courses/qa-automation/java/lessons/L001-java-syntax-primitives',
+      );
+    });
     expect(useWorkspacePrefsStore.getState().lastRoleId).toBe('frontend');
     expect(useWorkspacePrefsStore.getState().lastStackId).toBe('react');
   });
@@ -172,8 +167,33 @@ describe('HomePage', () => {
     expect(screen.getByRole('button', { name: 'На главную' })).toHaveAttribute('href', '/');
   });
 
-  it('enables Повторение when pool cards are due (never shown)', async () => {
+  it('keeps Повторение disabled until a lesson is fully completed', () => {
+    renderHome();
+
+    expect(screen.getByRole('button', { name: 'Повторение' })).toBeDisabled();
+    expect(screen.getByText('Завершите первый урок')).toBeInTheDocument();
+    expect(screen.getByText('Начать урок')).toBeInTheDocument();
+  });
+
+  it('enables Повторение when completed-lesson pool cards are due', async () => {
     const user = userEvent.setup();
+    useProgressStore.setState({
+      hydrated: true,
+      byCourseId: {
+        'frontend/react': {
+          courseId: 'frontend/react',
+          roleId: 'frontend',
+          stackId: 'react',
+          title: 'React Frontend',
+          startedLessonIds: ['L001-js-values-model'],
+          completedLessonIds: ['L001-js-values-model'],
+          lessonTimes: {},
+          shownRecallKeys: [],
+          recallItems: {},
+          updatedAt: Date.now(),
+        },
+      },
+    });
     renderHome();
 
     const cta = screen.getByRole('button', { name: /Повторение \(\d+\)/ });
@@ -199,8 +219,8 @@ describe('HomePage', () => {
           roleId: 'frontend',
           stackId: 'react',
           title: 'React Frontend',
-          startedLessonIds: [],
-          completedLessonIds: [],
+          startedLessonIds: ['L001-js-values-model'],
+          completedLessonIds: ['L001-js-values-model'],
           lessonTimes: {},
           shownRecallKeys: [],
           recallItems,
@@ -212,14 +232,99 @@ describe('HomePage', () => {
     renderHome();
 
     expect(screen.getByRole('button', { name: 'Повторение' })).toBeDisabled();
-    expect(
-      screen.getByText(/Пока нечего повторять\. Пройдите уроки или загляните позже\./),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Следующее повторение /)).toBeInTheDocument();
   });
 
-  it('assigns lesson DOM ids for continue scroll', () => {
+  it('labels the in-progress continue tile', () => {
+    useProgressStore.setState({
+      hydrated: true,
+      byCourseId: {
+        'frontend/react': {
+          courseId: 'frontend/react',
+          roleId: 'frontend',
+          stackId: 'react',
+          title: 'React Frontend',
+          startedLessonIds: ['L001-js-values-model'],
+          completedLessonIds: [],
+          lessonTimes: {
+            'L001-js-values-model': { startedAt: 10 },
+          },
+          shownRecallKeys: [],
+          recallItems: {},
+          updatedAt: 20,
+        },
+      },
+    });
+
     renderHome();
 
-    expect(document.getElementById('lesson-L001-js-values-model')).toBeTruthy();
+    expect(screen.getByText('Продолжить урок')).toBeInTheDocument();
+  });
+
+  it('assigns lesson DOM ids for continue scroll', async () => {
+    renderHome();
+
+    await waitFor(() => {
+      expect(document.getElementById('lesson-L001-js-values-model')).toBeTruthy();
+    });
+  });
+
+  it('links to Settings unlock after the demo first stage is completed', async () => {
+    const user = userEvent.setup();
+    const completedLessonIds = firstStageLessonIds();
+    expect(completedLessonIds.length).toBeGreaterThan(0);
+
+    useProgressStore.setState({
+      hydrated: true,
+      byCourseId: {
+        'frontend/react': {
+          courseId: 'frontend/react',
+          roleId: 'frontend',
+          stackId: 'react',
+          title: 'React Frontend',
+          startedLessonIds: completedLessonIds,
+          completedLessonIds,
+          lessonTimes: {},
+          shownRecallKeys: [],
+          recallItems: {},
+          updatedAt: Date.now(),
+        },
+      },
+    });
+
+    renderHome();
+
+    const unlock = screen.getByRole('link', { name: 'Открыть полный курс в настройках' });
+    expect(unlock).toHaveAttribute('href', '/settings');
+    await user.click(unlock);
+    expect(screen.getByText('Settings route')).toBeInTheDocument();
+  });
+
+  it('hides the unlock nudge when not in demo mode', () => {
+    setDemoMode(false);
+    const completedLessonIds = firstStageLessonIds();
+    useProgressStore.setState({
+      hydrated: true,
+      byCourseId: {
+        'frontend/react': {
+          courseId: 'frontend/react',
+          roleId: 'frontend',
+          stackId: 'react',
+          title: 'React Frontend',
+          startedLessonIds: completedLessonIds,
+          completedLessonIds,
+          lessonTimes: {},
+          shownRecallKeys: [],
+          recallItems: {},
+          updatedAt: Date.now(),
+        },
+      },
+    });
+
+    renderHome();
+
+    expect(
+      screen.queryByRole('link', { name: 'Открыть полный курс в настройках' }),
+    ).not.toBeInTheDocument();
   });
 });

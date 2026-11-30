@@ -1,14 +1,6 @@
 import { type Page, expect, test } from '@playwright/test';
 
-/** Soft site gate uses sessionStorage; unlock so smoke runs with or without VITE_SITE_PASSWORD. */
-async function unlockSiteGate(page: Page) {
-  await page.addInitScript(() => {
-    sessionStorage.setItem('readystate-site-gate', 'ok');
-  });
-}
-
 async function seedLastWorkspace(page: Page) {
-  await unlockSiteGate(page);
   await page.addInitScript(() => {
     localStorage.setItem(
       'readystate-workspace-prefs',
@@ -18,10 +10,71 @@ async function seedLastWorkspace(page: Page) {
 }
 
 async function clearWorkspace(page: Page) {
-  await unlockSiteGate(page);
   await page.addInitScript(() => {
     localStorage.removeItem('readystate-workspace-prefs');
   });
+}
+
+/** Seed a completed first lesson so review has eligible pool cards. */
+async function seedCompletedFirstLesson(page: Page) {
+  await page.goto('/courses/frontend/react');
+  await expect(firstLessonLink(page)).toBeVisible();
+
+  await page.evaluate(() => {
+    type IdbOpenRequest = {
+      onerror: ((ev: unknown) => void) | null;
+      onsuccess: ((ev: unknown) => void) | null;
+      error: Error | null;
+      result: {
+        close: () => void;
+        transaction: (
+          storeNames: string[],
+          mode: 'readonly' | 'readwrite',
+        ) => {
+          oncomplete: ((ev: unknown) => void) | null;
+          onerror: ((ev: unknown) => void) | null;
+          error: Error | null;
+          objectStore: (name: string) => { put: (value: unknown) => void };
+        };
+      };
+    };
+    const idb = (globalThis as unknown as { indexedDB: { open: (name: string) => IdbOpenRequest } })
+      .indexedDB;
+    return new Promise<void>((resolve, reject) => {
+      const request = idb.open('readystate-progress');
+      request.onerror = () => reject(request.error ?? new Error('indexedDB open failed'));
+      request.onsuccess = () => {
+        const db = request.result;
+        try {
+          const tx = db.transaction(['courses', 'lessons'], 'readwrite');
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onerror = () => reject(tx.error ?? new Error('indexedDB write failed'));
+          tx.objectStore('courses').put({
+            courseId: 'frontend/react',
+            roleId: 'frontend',
+            stackId: 'react',
+            title: 'React Frontend',
+            updatedAt: Date.now(),
+          });
+          tx.objectStore('lessons').put({
+            courseId: 'frontend/react',
+            lessonId: 'L001-js-values-model',
+            status: 'completed',
+            startedAt: Date.now() - 1_000,
+            completedAt: Date.now(),
+          });
+        } catch (error) {
+          db.close();
+          reject(error);
+        }
+      };
+    });
+  });
+
+  await page.reload();
 }
 
 /** First lesson on the React map — confirms compiled demo JSON loaded. */
@@ -30,9 +83,6 @@ function firstLessonLink(page: Page) {
 }
 
 test.describe('smoke', () => {
-  test.beforeEach(async ({ page }) => {
-    await unlockSiteGate(page);
-  });
   test('home redirects to last workspace and shows course map', async ({ page }) => {
     await seedLastWorkspace(page);
     await page.goto('/');
@@ -50,6 +100,8 @@ test.describe('smoke', () => {
     await page.goto('/');
 
     await expect(page).toHaveURL(/\/onboarding\/?$/);
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.getByRole('button', { name: 'К выбору курса' }).click();
     const start = page.getByRole('button', { name: 'Начать' });
     await expect(start).toBeEnabled();
     await start.click();
@@ -100,7 +152,7 @@ test.describe('smoke', () => {
 
   test('opens review from the map CTA and returns to the map', async ({ page }) => {
     await seedLastWorkspace(page);
-    await page.goto('/courses/frontend/react');
+    await seedCompletedFirstLesson(page);
 
     const review = page.getByRole('button', { name: /Повторение \(\d+\)/ });
     await expect(review).toBeVisible();
@@ -108,10 +160,13 @@ test.describe('smoke', () => {
 
     await expect(page).toHaveURL(/\/courses\/frontend\/react\/review\/?$/);
     await expect(page.getByText('Повторение').first()).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Далее' })).toBeVisible();
+    // One eligible card after L001 → «Готово»; multi-card sessions use «Далее».
+    await expect(page.getByRole('button', { name: /^(Далее|Готово)$/ })).toBeVisible();
 
     await page.getByRole('button', { name: 'Закрыть' }).click();
     await expect(page).toHaveURL(/\/courses\/frontend\/react\/?$/);
-    await expect(page.getByRole('button', { name: /Повторение \(\d+\)/ })).toBeVisible();
+    // Showing the only due card schedules it (1d) → CTA disabled, no count in the name.
+    await expect(page.getByRole('complementary', { name: 'Повторение' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Повторение' })).toBeDisabled();
   });
 });

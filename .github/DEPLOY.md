@@ -4,15 +4,15 @@ Deploy is the last job in [`.github/workflows/ci.yml`](workflows/ci.yml). It run
 
 Vercel Git auto-deploy stays off (`vercel.json` → `"git.deploymentEnabled": false`).
 
-Build environment: **GitHub Variables + Secrets**, not Vercel Project Settings.
+Build / runtime environment: **GitHub Variables + Secrets**, not Vercel Project Settings.
 
 ## 1. GitHub Environment (approval gate)
 
 Uses the repo environment **`Production`**:
 
 1. **Settings → Environments → Production**
-2. **Required reviewers** — e.g. `alex-mil-works` (configured)
-3. **Allow administrators to bypass** — off (configured)
+2. **Required reviewers** — e.g. your GitHub user
+3. **Allow administrators to bypass** — off (recommended)
 
 The deploy job waits here until a reviewer approves.
 
@@ -36,20 +36,21 @@ Copy IDs from **Project → Settings → General** (Project ID) and team/org ID 
 | ---------------------- | --------------------------------------------------------------------------------- |
 | `VITE_CONTENT_API_URL` | `https://readystate-backend-demo.vercel.app` (no trailing `/`; **not** localhost) |
 
-Also set that API’s `CORS_ORIGIN` to this site’s production URL (see backend `DEPLOY.md`).
+Also set the API’s `CORS_ORIGIN` to this site’s production URL (backend repo). Unlock code lives on the **backend** as Secret `ACCESS_CODE` — never as a FE `VITE_*` variable.
 
 ## 4. GitHub Secrets (repository)
 
 **Settings → Secrets and variables → Actions → Secrets**:
 
-| Name                 | Value                         |
-| -------------------- | ----------------------------- |
-| `VERCEL_TOKEN`       | Vercel API token              |
-| `VERCEL_ORG_ID`      | Team/org ID                   |
-| `VERCEL_PROJECT_ID`  | Project ID                    |
-| `VITE_SITE_PASSWORD` | Demo gate password (optional) |
+| Name                | Value            |
+| ------------------- | ---------------- |
+| `VERCEL_TOKEN`      | Vercel API token |
+| `VERCEL_ORG_ID`     | Team/org ID      |
+| `VERCEL_PROJECT_ID` | Project ID       |
 
 Repository-level secrets are enough. **Important:** if the same secret names exist under **Environment → Production**, those values **override** repository secrets — empty or wrong environment secrets break deploy.
+
+Delete obsolete `VITE_SITE_PASSWORD` if it still exists.
 
 ## 5. Deploy flow (after push to `main`)
 
@@ -66,8 +67,9 @@ Deploy always uses `--prod` (production Vercel alias).
 ## 6. Verify
 
 - Site loads at production URL
+- Without unlock: map shows first stage only (Demo badge)
+- Settings → код доступа → full curriculum after BE has `ACCESS_CODE`
 - Client-side routes work (refresh on `/courses/frontend/react`)
-- Password gate if `VITE_SITE_PASSWORD` is set
 - New push to `main` does not go live until approved
 
 ## FAQ
@@ -105,5 +107,5 @@ The SPA fetches the private content API. Set `VITE_CONTENT_API_URL` and ensure t
 **E2E in CI?**  
 Playwright starts `e2e/mock-content-api.mjs` (fixtures) — it does not call the production API.
 
-**`VITE_SITE_PASSWORD` security?**  
-Embedded in the client bundle after build (soft gate only).
+**Access / unlock code?**  
+Validated by the backend (`POST /v1/access/unlock`). FE only stores the returned bearer token in `localStorage`. Do **not** put the code in FE secrets.

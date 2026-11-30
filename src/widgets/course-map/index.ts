@@ -1,3 +1,3 @@
 export { CourseMap } from './ui/CourseMap';
-export { CourseMapViewToolbar } from './ui/CourseMapViewToolbar';
+export { MapReviewBar } from './ui/MapReviewBar';
 export { WarmthLegend } from './ui/WarmthLegend';

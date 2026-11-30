@@ -7,7 +7,7 @@ export {
   unitContentUid,
 } from './content-uid';
 
-export { overlayCourseProgress } from './overlay';
+export { isLessonLockedOnMap, overlayCourseProgress } from './overlay';
 
 export {
   PROGRESS_DOCUMENT_VERSION,

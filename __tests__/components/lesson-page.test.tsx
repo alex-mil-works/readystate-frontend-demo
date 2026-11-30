@@ -181,6 +181,10 @@ describe('LessonPage', () => {
     expect(screen.getByText('Ещё Recall')).toBeInTheDocument();
     expect(screen.getByText(/Bonus recall one/i)).toBeInTheDocument();
 
+    const afterFirst = useProgressStore.getState().byCourseId['frontend/react']?.recallItems ?? {};
+    expect(afterFirst['uid-bonus-1']).toBeDefined();
+    expect(afterFirst['uid-bonus-2']).toBeUndefined();
+
     await user.click(screen.getByRole('option', { name: 'No' }));
     expect(
       screen.getByRole('list', { name: 'Bonus Recall' }).querySelector('[aria-invalid="true"]'),
@@ -189,6 +193,9 @@ describe('LessonPage', () => {
     await user.click(screen.getByRole('option', { name: 'Yes' }));
     await user.click(screen.getByRole('button', { name: 'Далее' }));
     expect(screen.getByText(/Bonus recall two/i)).toBeInTheDocument();
+
+    const afterSecond = useProgressStore.getState().byCourseId['frontend/react']?.recallItems ?? {};
+    expect(afterSecond['uid-bonus-2']).toBeDefined();
 
     await user.click(screen.getByRole('option', { name: 'Alpha' }));
     await user.click(screen.getByRole('button', { name: 'Готово' }));
