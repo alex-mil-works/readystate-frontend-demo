@@ -1,13 +1,11 @@
 import { useEffect } from 'react';
 
 import type { Activity } from '@/shared/lib/content';
+import { displayChoices } from '@/shared/lib/engine';
 
 /** Option ids in display order for digit shortcuts (1–9). */
 export function choiceOptionIds(activity: Activity | undefined): string[] {
-  if (!activity) return [];
-  if (activity.kind === 'interview_phrasing') return [];
-  if (activity.kind === 'single_choice') return activity.options.map((option) => option.id);
-  return activity.choices.map((option) => option.id);
+  return displayChoices(activity).map((option) => option.id);
 }
 
 function isTypingTarget(target: EventTarget | null): boolean {

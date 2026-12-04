@@ -129,7 +129,11 @@ describe('LessonPage', () => {
 
     await user.click(screen.getByRole('button', { name: 'Далее' }));
     await user.click(screen.getByRole('button', { name: 'Далее' }));
-    await user.click(screen.getByRole('option', { name: /wrong option a/i }));
+    const options = screen.getAllByRole('option');
+    const wrong = screen.getByRole('option', { name: /wrong option a/i });
+    await user.keyboard(String(options.indexOf(wrong) + 1));
+    expect(wrong).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getAllByRole('option')).toEqual(options);
 
     expect(screen.getByRole('button', { name: 'Шаг 3 из 4' })).toHaveAttribute(
       'aria-invalid',
@@ -185,7 +189,9 @@ describe('LessonPage', () => {
     expect(afterFirst['uid-bonus-1']).toBeDefined();
     expect(afterFirst['uid-bonus-2']).toBeUndefined();
 
-    await user.click(screen.getByRole('option', { name: 'No' }));
+    const wrong = screen.getByRole('option', { name: 'No' });
+    await user.keyboard(String(screen.getAllByRole('option').indexOf(wrong) + 1));
+    expect(wrong).toHaveAttribute('aria-selected', 'true');
     expect(
       screen.getByRole('list', { name: 'Bonus Recall' }).querySelector('[aria-invalid="true"]'),
     ).toBeTruthy();

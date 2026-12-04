@@ -1,4 +1,7 @@
+import { useMemo } from 'react';
+
 import type { Activity, ChoiceOption } from '@/shared/lib/content';
+import { displayChoices } from '@/shared/lib/engine';
 import { Badge, Textarea } from '@/shared/ui/kit';
 
 import { LessonMarkdown } from './LessonMarkdown';
@@ -75,6 +78,7 @@ export function ActivityStep({
   onRevealSample: () => void;
 }) {
   const answered = selectedId !== undefined;
+  const options = useMemo(() => displayChoices(activity), [activity]);
 
   if (activity.kind === 'interview_phrasing') {
     return (
@@ -122,7 +126,6 @@ export function ActivityStep({
     );
   }
 
-  const options = activity.kind === 'single_choice' ? activity.options : activity.choices;
   const prompt = activity.kind === 'single_choice' ? activity.prompt : activity.question;
 
   return (

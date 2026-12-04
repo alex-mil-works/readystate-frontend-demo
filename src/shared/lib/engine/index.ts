@@ -1,3 +1,4 @@
+export { displayChoices, shuffleChoices } from './shuffle-choices';
 export { pickRecall, poolActivityKeys, type PickRecallOptions } from './pick-recall';
 export {
   REVIEW_DAY_MS,

@@ -117,7 +117,9 @@ describe('ReviewPage', () => {
     renderReview();
 
     expect(await screen.findByText(/Review card (one|two)\?/)).toBeInTheDocument();
+    const firstOption = screen.getAllByRole('option')[0];
     await user.keyboard('1');
+    expect(firstOption).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('button', { name: 'Далее' })).toBeEnabled();
   });
 

@@ -141,6 +141,7 @@ Query params are reserved for other UI state (not role/stack).
   - Dot next to lesson title and stage title (coolest lesson in stage)
   - Thresholds: `WARMTH_HOT_MS` / `WARMTH_WARM_MS` in `src/shared/lib/progress/warmth.ts`
 - **Recall / review:** ≤1 inline Recall per lesson; pools hold the rest. Post-lesson +2 marks `markRecallShown` per shown card. Review packs due Recall/Speak (eligible when every `reinforces` lesson is completed); session size 10; intervals 1d → 3d → 7d.
+- **Choice order:** BE stores the correct option first; FE shuffles via `displayChoices` (Fisher–Yates + Mulberry32, seed `contentUid` or kind/id/prompt[/code], sort-by-id first). Digit keys 1–9 follow the on-screen order; grading uses `option.id` / `correct`.
 - Step roles (EN pills): Read · Solve · Recall · Speak.
 - Brand: inline `ReadyState | …` in header (slogan hidden below `sm`); soft 404 for unmatched routes.
 - Unknown `/courses/:role/:stack` ids → «Курс не найден» (no silent redirect to default). Unavailable stacks are disabled (no «Скоро» badge).
@@ -184,4 +185,5 @@ Query params are reserved for other UI state (not role/stack).
 | 2026-10 | Authoring + compiler on BE; FE fetches `/v1/courses`; dropped `courses-demo`              |
 | 2026-10 | Demo = first stage; Settings unlock; sequential locks; tiles + focus stage; review MVP    |
 | 2026-11 | Habit UX: Continue/Start tile, review empty hints, +2 per-card shown, demo unlock nudge   |
+| 2026-12 | Deterministic choice shuffle (`displayChoices`) for lesson, review, and +2 Recall         |
 | Next    | Author S04 practice; content roll-out only from struggle; Flask/Express after STATUS gate |

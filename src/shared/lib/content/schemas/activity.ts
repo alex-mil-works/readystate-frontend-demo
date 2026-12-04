@@ -35,7 +35,7 @@ const withOneCorrect = <T extends { options: ChoiceOption[] } | { choices: Choic
 ) =>
   v.check((entry: T) => {
     const options = 'options' in entry ? entry.options : entry.choices;
-    return options.some((option) => option.correct === true);
+    return options.filter((option) => option.correct === true).length === 1;
   }, `${label} must have exactly one option with correct: true`);
 
 export const SingleChoiceActivitySchema = v.pipe(

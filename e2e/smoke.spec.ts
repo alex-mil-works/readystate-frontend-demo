@@ -79,7 +79,7 @@ async function seedCompletedFirstLesson(page: Page) {
 
 /** First lesson on the React map — confirms compiled demo JSON loaded. */
 function firstLessonLink(page: Page) {
-  return page.getByRole('link', { name: /модель значений и динамическая типизация/i });
+  return page.getByRole('link', { name: /значения и динамическая типизация/i });
 }
 
 test.describe('smoke', () => {

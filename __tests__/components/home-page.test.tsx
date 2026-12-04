@@ -69,12 +69,12 @@ describe('HomePage', () => {
         'true',
       );
     });
-    expect(screen.getByRole('button', { name: /async js и runtime/i })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: /асинхронный javascript/i })).toHaveAttribute(
       'aria-expanded',
       'false',
     );
     expect(
-      screen.getByRole('link', { name: /модель значений и динамическая типизация/i }),
+      screen.getByRole('link', { name: /значения и динамическая типизация/i }),
     ).toHaveAttribute('href', '/courses/frontend/react/lessons/L001-js-values-model');
     expect(screen.getByRole('button', { name: /настройки/i })).toHaveAttribute('href', '/settings');
     expect(screen.getByRole('button', { name: 'Angular' })).toBeDisabled();
@@ -100,7 +100,7 @@ describe('HomePage', () => {
       'false',
     );
     expect(
-      screen.queryByRole('link', { name: /модель значений и динамическая типизация/i }),
+      screen.queryByRole('link', { name: /значения и динамическая типизация/i }),
     ).not.toBeInTheDocument();
   });
 
@@ -126,12 +126,12 @@ describe('HomePage', () => {
     renderHome();
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /async js и runtime/i })).toHaveAttribute(
+      expect(screen.getByRole('button', { name: /асинхронный javascript/i })).toHaveAttribute(
         'aria-expanded',
         'true',
       );
     });
-    expect(screen.getByRole('link', { name: /состояния promise/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /состояния промиса/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /ядро языка javascript/i })).toHaveAttribute(
       'aria-expanded',
       'false',
@@ -148,7 +148,9 @@ describe('HomePage', () => {
 
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('QA Automation (Java)');
     expect(screen.getByRole('button', { name: 'Java' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.queryByRole('link', { name: /модель значений/i })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: /значения и динамическая типизация/i }),
+    ).not.toBeInTheDocument();
     await waitFor(() => {
       expect(screen.getByRole('link', { name: /основы синтаксиса java/i })).toHaveAttribute(
         'href',
