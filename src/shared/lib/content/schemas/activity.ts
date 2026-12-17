@@ -22,9 +22,14 @@ const ActivityMetaFields = {
   hints: v.optional(v.pipe(v.array(ActivityHintSchema), v.minLength(1))),
 };
 
+const NonBlankString = v.pipe(
+  v.string(),
+  v.check((value) => value.trim().length > 0, 'Value must not be blank'),
+);
+
 const ChoiceOptionSchema = v.object({
-  id: v.string(),
-  text: v.string(),
+  id: NonBlankString,
+  text: NonBlankString,
   correct: v.optional(v.literal(true)),
 });
 
@@ -40,12 +45,12 @@ const withOneCorrect = <T extends { options: ChoiceOption[] } | { choices: Choic
 
 export const SingleChoiceActivitySchema = v.pipe(
   v.object({
-    id: v.string(),
+    id: NonBlankString,
     kind: v.literal('single_choice'),
     phase: ActivityPhaseSchema,
-    prompt: v.string(),
+    prompt: NonBlankString,
     options: v.pipe(v.array(ChoiceOptionSchema), v.minLength(2)),
-    explain: v.string(),
+    explain: NonBlankString,
     ...ActivityMetaFields,
   }),
   withOneCorrect('single_choice'),
@@ -55,13 +60,13 @@ export type SingleChoiceActivity = v.InferOutput<typeof SingleChoiceActivitySche
 
 export const PredictOutputActivitySchema = v.pipe(
   v.object({
-    id: v.string(),
+    id: NonBlankString,
     kind: v.literal('predict_output'),
     phase: ActivityPhaseSchema,
     code: v.string(),
     question: v.string(),
     choices: v.pipe(v.array(ChoiceOptionSchema), v.minLength(2)),
-    explain: v.string(),
+    explain: NonBlankString,
     ...ActivityMetaFields,
   }),
   withOneCorrect('predict_output'),
@@ -70,10 +75,10 @@ export const PredictOutputActivitySchema = v.pipe(
 export type PredictOutputActivity = v.InferOutput<typeof PredictOutputActivitySchema>;
 
 export const InterviewPhrasingActivitySchema = v.object({
-  id: v.string(),
+  id: NonBlankString,
   kind: v.literal('interview_phrasing'),
   phase: v.literal('phrasing'),
-  prompt: v.string(),
+  prompt: NonBlankString,
   rubric: v.string(),
   sampleAnswer: v.string(),
   ...ActivityMetaFields,
@@ -81,10 +86,159 @@ export const InterviewPhrasingActivitySchema = v.object({
 
 export type InterviewPhrasingActivity = v.InferOutput<typeof InterviewPhrasingActivitySchema>;
 
+const GradedPhaseSchema = v.picklist(['practice', 'revision']);
+
+const SequenceItemSchema = v.object({
+  id: NonBlankString,
+  text: NonBlankString,
+});
+
+export type SequenceItem = v.InferOutput<typeof SequenceItemSchema>;
+
+function uniqueIds(ids: readonly string[]): boolean {
+  return new Set(ids).size === ids.length;
+}
+
+const MultiOptionsSchema = v.pipe(
+  v.array(ChoiceOptionSchema),
+  v.minLength(3),
+  v.check(
+    (options) => uniqueIds(options.map((option) => option.id)),
+    'Option IDs must be unique within an activity',
+  ),
+  v.check((options) => {
+    let seenDistractor = false;
+    let correctCount = 0;
+    for (const option of options) {
+      if (option.correct === true) {
+        if (seenDistractor) return false;
+        correctCount += 1;
+      } else {
+        seenDistractor = true;
+      }
+    }
+    return correctCount >= 2 && options.length - correctCount >= 1;
+  }, 'Correct options must be a leading block of at least two, with at least one distractor'),
+);
+
+export const MultiSelectActivitySchema = v.object({
+  id: NonBlankString,
+  kind: v.literal('multi_select'),
+  phase: GradedPhaseSchema,
+  prompt: NonBlankString,
+  options: MultiOptionsSchema,
+  explain: NonBlankString,
+  ...ActivityMetaFields,
+});
+
+export type MultiSelectActivity = v.InferOutput<typeof MultiSelectActivitySchema>;
+
+const SequenceFields = {
+  id: NonBlankString,
+  phase: GradedPhaseSchema,
+  prompt: NonBlankString,
+  items: v.pipe(
+    v.array(SequenceItemSchema),
+    v.minLength(2),
+    v.check(
+      (items) => uniqueIds(items.map((item) => item.id)),
+      'Item IDs must be unique within an activity',
+    ),
+  ),
+  answerIds: v.pipe(v.array(NonBlankString), v.minLength(1)),
+  explain: NonBlankString,
+  ...ActivityMetaFields,
+};
+
+export const OrderingActivitySchema = v.pipe(
+  v.object({
+    kind: v.literal('ordering'),
+    ...SequenceFields,
+  }),
+  v.check((activity) => {
+    const itemIds = activity.items.map((item) => item.id);
+    return (
+      activity.answerIds.length === itemIds.length &&
+      uniqueIds(activity.answerIds) &&
+      activity.answerIds.every((id) => itemIds.includes(id))
+    );
+  }, 'answerIds must list each item id once'),
+);
+
+export type OrderingActivity = v.InferOutput<typeof OrderingActivitySchema>;
+
+export const SelectOrderActivitySchema = v.pipe(
+  v.object({
+    kind: v.literal('select_order'),
+    ...SequenceFields,
+    items: v.pipe(
+      v.array(SequenceItemSchema),
+      v.minLength(3),
+      v.check(
+        (items) => uniqueIds(items.map((item) => item.id)),
+        'Item IDs must be unique within an activity',
+      ),
+    ),
+  }),
+  v.check((activity) => {
+    const itemIds = new Set(activity.items.map((item) => item.id));
+    return (
+      activity.answerIds.length > 0 &&
+      activity.answerIds.length < activity.items.length &&
+      uniqueIds(activity.answerIds) &&
+      activity.answerIds.every((id) => itemIds.has(id))
+    );
+  }, 'answerIds must be a non-empty strict subset of item ids'),
+);
+
+export type SelectOrderActivity = v.InferOutput<typeof SelectOrderActivitySchema>;
+
+export const FixCodeActivitySchema = v.object({
+  id: NonBlankString,
+  kind: v.literal('fix_code'),
+  phase: GradedPhaseSchema,
+  prompt: NonBlankString,
+  /** Surrounding snippet. The learner edits `starter`, not this whole block. */
+  code: v.optional(v.string()),
+  /** Fragment shown in the field. Empty when the learner must type from scratch. */
+  starter: v.string(),
+  accepted: v.pipe(
+    v.array(NonBlankString),
+    v.minLength(1),
+    v.check(
+      (answers) =>
+        new Set(answers.map((answer) => answer.replace(/\r\n?/g, '\n').trim())).size ===
+        answers.length,
+      'Accepted answers must be unique after normalization',
+    ),
+  ),
+  /**
+   * Keyboard mode. When omitted, inferred from newlines in starter/accepted
+   * (`multiline`) or digit-only accepted answers (`number`).
+   */
+  input: v.optional(v.picklist(['short', 'multiline', 'number'])),
+  /**
+   * How to compare the learner's text to `accepted`.
+   * `exact` (default): trim + newline unify.
+   * `code_fragment`: also ignore trailing `;` and light spacing around tokens.
+   */
+  check: v.optional(v.picklist(['exact', 'code_fragment'])),
+  /** Soft hint after the first miss — no answer key. */
+  hint: v.optional(NonBlankString),
+  explain: NonBlankString,
+  ...ActivityMetaFields,
+});
+
+export type FixCodeActivity = v.InferOutput<typeof FixCodeActivitySchema>;
+
 export const ActivitySchema = v.variant('kind', [
   SingleChoiceActivitySchema,
   PredictOutputActivitySchema,
   InterviewPhrasingActivitySchema,
+  MultiSelectActivitySchema,
+  OrderingActivitySchema,
+  SelectOrderActivitySchema,
+  FixCodeActivitySchema,
 ]);
 
 export type Activity = v.InferOutput<typeof ActivitySchema> & {

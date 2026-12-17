@@ -7,7 +7,7 @@ export {
   unitContentUid,
 } from './content-uid';
 
-export { overlayCourseProgress } from './overlay';
+export { isLessonLockedOnMap, overlayCourseProgress } from './overlay';
 
 export {
   PROGRESS_DOCUMENT_VERSION,
@@ -20,7 +20,13 @@ export {
   parseProgressDocumentJson,
 } from './document';
 
-export { documentToRecords, recordsToDocument, recordToCourse, courseToRecord } from './convert';
+export {
+  courseToRecord,
+  documentToRecords,
+  migrateReactEqualityLesson,
+  recordToCourse,
+  recordsToDocument,
+} from './convert';
 
 export type { CourseProgressRecord, LessonTimeEntry, RecallItemState } from './progress-types';
 
@@ -34,6 +40,8 @@ export {
   resolveLessonWarmth,
   resolveStageWarmth,
   warmthFromAge,
+  warmthScoreFromAge,
+  warmthSpectrumColor,
   type LessonWarmth,
 } from './warmth';
 

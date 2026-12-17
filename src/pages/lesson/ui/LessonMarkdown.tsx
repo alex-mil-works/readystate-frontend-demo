@@ -74,7 +74,7 @@ export function LessonMarkdown({
   compact?: boolean;
 }) {
   return (
-    <div className={cn(compact && '[&_p]:mb-0')}>
+    <div className={cn('min-w-0 [overflow-wrap:anywhere]', compact && '[&_p]:mb-0')}>
       <Markdown remarkPlugins={[remarkGfm]} components={components}>
         {children}
       </Markdown>

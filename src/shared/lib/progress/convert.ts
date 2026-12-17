@@ -93,14 +93,16 @@ export function documentToRecords(doc: ProgressDocument): Record<string, CourseP
   return byCourseId;
 }
 
-export function courseToRecord(course: ProgressCourse): CourseProgressRecord {
+export function courseToRecord(course: ProgressCourse, mergeEquality = true): CourseProgressRecord {
+  const updatedAt = course.updatedAt ?? Date.now();
   const startedLessonIds: string[] = [];
   const completedLessonIds: string[] = [];
   const lessonTimes: Record<string, LessonTimeEntry> = {};
 
   for (const lesson of course.lessons) {
     const entry: LessonTimeEntry = {
-      startedAt: lesson.startedAt,
+      // Freeze the v1 fallback before review can change the course timestamp.
+      startedAt: lesson.startedAt ?? lesson.completedAt ?? updatedAt,
       completedAt: lesson.completedAt,
     };
     lessonTimes[lesson.lessonId] = entry;
@@ -129,7 +131,7 @@ export function courseToRecord(course: ProgressCourse): CourseProgressRecord {
     };
   }
 
-  return {
+  const record: CourseProgressRecord = {
     courseId: course.courseId,
     roleId: course.roleId,
     stackId: course.stackId,
@@ -139,7 +141,84 @@ export function courseToRecord(course: ProgressCourse): CourseProgressRecord {
     lessonTimes,
     shownRecallKeys,
     recallItems,
-    updatedAt: course.updatedAt ?? Date.now(),
+    updatedAt,
+  };
+  return mergeEquality ? migrateReactEqualityLesson(record) : record;
+}
+
+export const OLD_EQUALITY_LESSON = 'L003-js-equality-coercion';
+export const OLD_NULLISH_LESSON = 'L004-js-truthiness-nullish';
+export const MERGED_EQUALITY_LESSON = 'L003-js-equality-and-defaults';
+
+function earliest(values: Array<number | undefined>): number | undefined {
+  const present = values.filter((value): value is number => value !== undefined);
+  if (present.length === 0) return undefined;
+  return Math.min(...present);
+}
+
+function latest(values: Array<number | undefined>): number | undefined {
+  const present = values.filter((value): value is number => value !== undefined);
+  if (present.length === 0) return undefined;
+  return Math.max(...present);
+}
+
+/** Fold the old L003 and L004 records into the merged equality lesson. Idempotent. */
+export function migrateReactEqualityLesson(record: CourseProgressRecord): CourseProgressRecord {
+  if (record.courseId !== 'frontend/react') return record;
+  const oldIds = [OLD_EQUALITY_LESSON, OLD_NULLISH_LESSON];
+  const mentionsOld = oldIds.some(
+    (id) =>
+      record.startedLessonIds.includes(id) ||
+      record.completedLessonIds.includes(id) ||
+      record.lessonTimes[id] !== undefined,
+  );
+  if (!mentionsOld) return record;
+
+  const times = { ...record.lessonTimes };
+  const oldTimes = oldIds.map((id) => times[id]);
+  const mergedAlreadyCompleted = record.completedLessonIds.includes(MERGED_EQUALITY_LESSON);
+  const bothOldCompleted = oldIds.every((id) => record.completedLessonIds.includes(id));
+  const mergedTimes = { ...times[MERGED_EQUALITY_LESSON] };
+
+  if (!mergedAlreadyCompleted) {
+    const startedAt =
+      earliest([
+        mergedTimes.startedAt,
+        ...oldTimes.map((entry) => entry?.startedAt ?? entry?.completedAt),
+      ]) ?? record.updatedAt;
+    mergedTimes.startedAt = startedAt;
+    if (bothOldCompleted) {
+      const completedAt = latest([
+        mergedTimes.completedAt,
+        ...oldTimes.map((entry) => entry?.completedAt),
+      ]);
+      if (completedAt !== undefined) mergedTimes.completedAt = completedAt;
+    } else {
+      delete mergedTimes.completedAt;
+    }
+    times[MERGED_EQUALITY_LESSON] = mergedTimes;
+  }
+
+  delete times[OLD_EQUALITY_LESSON];
+  delete times[OLD_NULLISH_LESSON];
+
+  const startedLessonIds = record.startedLessonIds.filter((id) => !oldIds.includes(id));
+  const completedLessonIds = record.completedLessonIds.filter((id) => !oldIds.includes(id));
+  if (!startedLessonIds.includes(MERGED_EQUALITY_LESSON)) {
+    startedLessonIds.push(MERGED_EQUALITY_LESSON);
+  }
+  if (
+    (mergedAlreadyCompleted || bothOldCompleted) &&
+    !completedLessonIds.includes(MERGED_EQUALITY_LESSON)
+  ) {
+    completedLessonIds.push(MERGED_EQUALITY_LESSON);
+  }
+
+  return {
+    ...record,
+    startedLessonIds,
+    completedLessonIds,
+    lessonTimes: times,
   };
 }
 

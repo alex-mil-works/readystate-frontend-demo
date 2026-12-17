@@ -1,14 +1,6 @@
-import { Badge, Button } from '@/shared/ui/kit';
+import { Button } from '@/shared/ui/kit';
 
 import type { DisciplineRole, DisciplineStack } from '@/entities/discipline';
-
-function ComingSoonBadge() {
-  return (
-    <Badge variant="secondary" className="ml-1">
-      Скоро
-    </Badge>
-  );
-}
 
 function OptionSegmented<T extends { id: string; label: string; available?: boolean }>({
   label,
@@ -49,7 +41,6 @@ function OptionSegmented<T extends { id: string; label: string; available?: bool
             onClick={() => onSelect(option.id)}
           >
             {option.label}
-            {disabled ? <ComingSoonBadge /> : null}
           </Button>
         );
       })}

@@ -4,7 +4,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { SITE_GATE_STORAGE_KEY } from '@/shared/lib/site-gate';
+import { clearAccessToken, setDemoMode } from '@/shared/lib/access';
 import { flushProgressWrites, useProgressStore } from '@/shared/lib/store/progress-store';
 import { useWorkspacePrefsStore } from '@/shared/lib/store/workspace-prefs-store';
 
@@ -31,18 +31,18 @@ describe('SettingsPage', () => {
     useProgressStore.getState().resetAll();
     useWorkspacePrefsStore.setState({ lastRoleId: null, lastStackId: null });
     await flushProgressWrites();
-    sessionStorage.removeItem(SITE_GATE_STORAGE_KEY);
+    clearAccessToken();
+    setDemoMode(true);
   });
 
-  it('shows empty progress copy when nothing is started', () => {
+  it('shows access unlock and empty progress copy when nothing is started', () => {
     renderSettings();
+    expect(screen.getByText(/демо-фрагмент/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/код доступа/i)).toBeInTheDocument();
     expect(screen.getByText(/пока нет начатых курсов/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /скачать/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /загрузить/i })).toBeInTheDocument();
-    expect(screen.getByText(/скачайте файл на другое устройство/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Выйти' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /к курсам/i })).not.toBeInTheDocument();
-    expect(screen.queryByText(/позже здесь будет выход/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Выйти' })).not.toBeInTheDocument();
   });
 
   it('shows primary course without reset when progress is empty', () => {
@@ -89,21 +89,6 @@ describe('SettingsPage', () => {
     expect(screen.getByText(/прогресс ещё не начат/i)).toBeInTheDocument();
     expect(screen.getByText('Основной')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Сбросить прогресс' })).not.toBeInTheDocument();
-    expect(useWorkspacePrefsStore.getState().lastRoleId).toBe('frontend');
-    expect(useWorkspacePrefsStore.getState().lastStackId).toBe('react');
-  });
-
-  it('logout clears gate session without clearing primary course', async () => {
-    const user = userEvent.setup();
-    sessionStorage.setItem(SITE_GATE_STORAGE_KEY, 'ok');
-    useWorkspacePrefsStore.setState({ lastRoleId: 'frontend', lastStackId: 'react' });
-
-    renderSettings();
-
-    await user.click(screen.getByRole('button', { name: 'Выйти' }));
-    await user.click(screen.getByRole('button', { name: 'Да, выйти' }));
-
-    expect(sessionStorage.getItem(SITE_GATE_STORAGE_KEY)).toBeNull();
     expect(useWorkspacePrefsStore.getState().lastRoleId).toBe('frontend');
     expect(useWorkspacePrefsStore.getState().lastStackId).toBe('react');
   });

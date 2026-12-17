@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useSyncExternalStore } from 'react';
 import { Link } from 'react-router';
 
 import ComputerIcon from '@hugeicons/core-free-icons/ComputerIcon';
@@ -7,6 +8,7 @@ import Settings01Icon from '@hugeicons/core-free-icons/Settings01Icon';
 import Sun01Icon from '@hugeicons/core-free-icons/Sun01Icon';
 
 import { APP_NAME, APP_SHELL_WIDTH_CLASS, APP_TAGLINE } from '@/shared/config';
+import { isDemoMode, subscribeAccess } from '@/shared/lib/access';
 import { type ThemeMode, useThemeStore } from '@/shared/lib/store/theme-store';
 import { AppBrand, Button, Icon } from '@/shared/ui/kit';
 
@@ -21,6 +23,7 @@ export function AppLayout({
 }) {
   const mode = useThemeStore((s) => s.mode);
   const setMode = useThemeStore((s) => s.setMode);
+  const demo = useSyncExternalStore(subscribeAccess, isDemoMode, () => true);
 
   const themeOptions: Array<{ mode: ThemeMode; label: string; icon: typeof Sun01Icon }> = [
     { mode: 'light', label: 'Светлая тема', icon: Sun01Icon },
@@ -39,7 +42,7 @@ export function AppLayout({
             className="min-w-0 no-underline select-none"
             title={`${APP_NAME} | ${APP_TAGLINE}`}
           >
-            <AppBrand showDemoBadge collapseTaglineOnNarrow />
+            <AppBrand showDemoBadge={demo} collapseTaglineOnNarrow />
           </Link>
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">

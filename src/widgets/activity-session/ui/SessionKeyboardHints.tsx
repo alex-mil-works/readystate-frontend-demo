@@ -15,10 +15,9 @@ type Hint = {
   range?: boolean;
 };
 
-const DEFAULT_HINTS: Hint[] = [
+const NAVIGATION_HINTS: Hint[] = [
   { keys: ['←'], label: 'Назад' },
   { keys: ['→'], label: 'Далее' },
-  { keys: ['1', '4'], label: 'Ответ', range: true },
 ];
 
 /**
@@ -26,8 +25,12 @@ const DEFAULT_HINTS: Hint[] = [
  * Hidden by default; «Показать клавиши» reveals until the next mouse/touch click.
  * Keyboard navigation does not dismiss.
  */
-export function SessionKeyboardHints({ hints = DEFAULT_HINTS }: { hints?: Hint[] }) {
+export function SessionKeyboardHints({ choiceCount = 0 }: { choiceCount?: number }) {
   const [revealed, setRevealed] = useState(false);
+  const hints = [...NAVIGATION_HINTS];
+  if (choiceCount > 0) {
+    hints.push({ keys: ['1', String(Math.min(9, choiceCount))], label: 'Ответ', range: true });
+  }
 
   useEffect(() => {
     if (!revealed) return;

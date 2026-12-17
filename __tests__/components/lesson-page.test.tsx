@@ -69,6 +69,7 @@ vi.mock('@/shared/content/generated', () => ({
   getCompiledCourseByRoleStack: () => undefined,
   listCompiledCourses: () => [],
   getLessonPoolContextByRoleStack: () => demoPoolContext,
+  getCourseReviewPoolByRoleStack: () => demoPoolContext.unitPool,
 }));
 
 function renderLesson(path = '/courses/frontend/react/lessons/L001-js-values-model') {
@@ -129,7 +130,11 @@ describe('LessonPage', () => {
 
     await user.click(screen.getByRole('button', { name: 'Далее' }));
     await user.click(screen.getByRole('button', { name: 'Далее' }));
-    await user.click(screen.getByRole('option', { name: /wrong option a/i }));
+    const options = screen.getAllByRole('option');
+    const wrong = screen.getByRole('option', { name: /wrong option a/i });
+    await user.keyboard(String(options.indexOf(wrong) + 1));
+    expect(wrong).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getAllByRole('option')).toEqual(options);
 
     expect(screen.getByRole('button', { name: 'Шаг 3 из 4' })).toHaveAttribute(
       'aria-invalid',
@@ -151,6 +156,10 @@ describe('LessonPage', () => {
     expect(screen.getByRole('heading', { name: 'Теория' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Binding vs mutation' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Закрыть' })).toBeInTheDocument();
+    await user.keyboard('1{ArrowLeft}');
+    await user.click(screen.getByRole('button', { name: 'Закрыть' }));
+    expect(screen.getByText('Recall')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Завершить' })).toBeDisabled();
   });
 
   it('redirects short legacy lesson id to semantic id', () => {
@@ -164,8 +173,9 @@ describe('LessonPage', () => {
     expect(screen.getByRole('heading', { name: 'Урок пока недоступен' })).toBeInTheDocument();
   });
 
-  it('offers post-lesson +2 Recall from the unit pool', async () => {
+  it('finishes the lesson without post-lesson recall and links to review', async () => {
     const user = userEvent.setup();
+    const complete = vi.spyOn(useProgressStore.getState(), 'markLessonCompleted');
     renderLesson();
 
     await user.click(screen.getByRole('button', { name: 'Далее' }));
@@ -176,22 +186,32 @@ describe('LessonPage', () => {
     await user.click(screen.getByRole('button', { name: 'Завершить' }));
 
     expect(screen.getByRole('heading', { name: 'Урок пройден' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Ещё 2 Recall/i }));
-
-    expect(screen.getByText('Ещё Recall')).toBeInTheDocument();
-    expect(screen.getByText(/Bonus recall one/i)).toBeInTheDocument();
-
-    await user.click(screen.getByRole('option', { name: 'No' }));
-    expect(
-      screen.getByRole('list', { name: 'Bonus Recall' }).querySelector('[aria-invalid="true"]'),
-    ).toBeTruthy();
-
-    await user.click(screen.getByRole('option', { name: 'Yes' }));
-    await user.click(screen.getByRole('button', { name: 'Далее' }));
-    expect(screen.getByText(/Bonus recall two/i)).toBeInTheDocument();
-
-    await user.click(screen.getByRole('option', { name: 'Alpha' }));
-    await user.click(screen.getByRole('button', { name: 'Готово' }));
+    expect(screen.queryByRole('button', { name: /Ещё \d+ Recall/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'К повторению' })).toHaveAttribute(
+      'href',
+      '/courses/frontend/react/review',
+    );
+    expect(useProgressStore.getState().byCourseId['frontend/react']?.completedLessonIds).toContain(
+      'L001-js-values-model',
+    );
+    expect(useProgressStore.getState().byCourseId['frontend/react']?.recallItems ?? {}).toEqual({});
+    await user.keyboard('{ArrowRight}{ArrowLeft}{ArrowRight}');
     expect(screen.getByRole('heading', { name: 'Урок пройден' })).toBeInTheDocument();
+    expect(complete).toHaveBeenCalledTimes(1);
+    complete.mockRestore();
+  });
+
+  it('omits the review link when all eligible cards are scheduled for later', async () => {
+    const user = userEvent.setup();
+    useProgressStore.getState().markRecallShown('frontend/react', ['uid-bonus-1'], {
+      roleId: 'frontend',
+      stackId: 'react',
+      title: 'React Frontend',
+    });
+    renderLesson();
+    await user.keyboard('{ArrowRight}{ArrowRight}1{ArrowRight}1{ArrowRight}');
+    expect(screen.getByRole('heading', { name: 'Урок пройден' })).toBeInTheDocument();
+    expect(screen.queryByText('К повторению')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'К курсу' })).toBeEnabled();
   });
 });

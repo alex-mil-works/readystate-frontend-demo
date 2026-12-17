@@ -1,14 +1,61 @@
-export { pickRecall, poolActivityKeys, type PickRecallOptions } from './pick-recall';
+export {
+  avoidSolvedOrder,
+  displayChoices,
+  displayMultiOptions,
+  displaySequence,
+  shuffleChoices,
+} from './shuffle-choices';
+export {
+  allowsRetry,
+  applyCheck,
+  applySingleSelection,
+  canSubmitAttempt,
+  confirmSpeak,
+  answersMatchFixCode,
+  emptyAttempt,
+  emptyDraft,
+  fixCodeInputMode,
+  gradeAttempt,
+  isAttemptLocked,
+  normalizeCodeFragment,
+  normalizeFixCodeAnswer,
+  normalizeTextAnswer,
+  revealAfterSoftWrong,
+  retryAfterSoftWrong,
+  seedCardAttempt,
+  singleOptionCount,
+  submissionFromDraft,
+  visibleDraft,
+  withDraft,
+  withSingleSelection,
+  withSubmission,
+  type AttemptDraft,
+  type CardAttempt,
+  type FixCodeInputMode,
+  type GradeResult,
+  type SessionOutcome,
+  type SubmittedAttempt,
+} from './activity-attempt';
+export {
+  pickRecall,
+  poolActivityKey,
+  poolActivityKeys,
+  type PickRecallOptions,
+} from './pick-recall';
 export {
   REVIEW_DAY_MS,
   REVIEW_SESSION_SIZE,
+  earliestFutureDueAt,
   isRecallDue,
   nextDueAt,
+  resolveReviewEmptyKind,
   reviewIntervalMs,
   type RecallScheduleState,
+  type ReviewEmptyKind,
 } from './review-schedule';
 export {
   countDueReviewCards,
+  filterReviewPoolByCompletedLessons,
   pickReviewSession,
   type PickReviewSessionOptions,
 } from './pick-review-session';

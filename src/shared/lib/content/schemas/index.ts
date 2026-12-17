@@ -12,10 +12,15 @@ export {
   type ActivityHint,
   type ActivityPhase,
   type ChoiceOption,
+  type FixCodeActivity,
   type InterviewPhrasingActivity,
+  type MultiSelectActivity,
+  type OrderingActivity,
   type PoolActivity,
   type PoolScope,
   type PredictOutputActivity,
+  type SelectOrderActivity,
+  type SequenceItem,
   type SingleChoiceActivity,
 } from './activity';
 

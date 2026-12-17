@@ -6,7 +6,17 @@ import CheckmarkCircle02Icon from '@hugeicons/core-free-icons/CheckmarkCircle02I
 import { getCourseByRoleStack } from '@/shared/config';
 import { getCourseReviewPoolByRoleStack } from '@/shared/content/generated';
 import type { PoolActivity } from '@/shared/lib/content';
-import { pickReviewSession, poolActivityKeys } from '@/shared/lib/engine';
+import {
+  type CardAttempt,
+  applyCheck,
+  applySingleSelection,
+  confirmSpeak,
+  pickReviewSession,
+  poolActivityKey,
+  retryAfterSoftWrong,
+  revealAfterSoftWrong,
+  withDraft,
+} from '@/shared/lib/engine';
 import { courseCompositeId } from '@/shared/lib/progress';
 import { useProgressStore } from '@/shared/lib/store/progress-store';
 import { useDocumentTitle } from '@/shared/lib/use-document-title';
@@ -20,16 +30,11 @@ import {
   useSessionKeyboard,
 } from '@/widgets/activity-session';
 
-import { type LessonStep, activityAnswerTone } from '@/pages/lesson/model/steps';
+import { isStepComplete, stepAnswerTone } from '@/pages/lesson/model/steps';
 import { ActivityStep } from '@/pages/lesson/ui/ActivityStep';
 import { StepProgress } from '@/pages/lesson/ui/StepProgress';
 import { TheoryHintsButton } from '@/pages/lesson/ui/TheoryHintsButton';
 import { getActivityTheoryHints } from '@/pages/lesson/ui/get-activity-theory-hints';
-
-function isChoiceComplete(card: PoolActivity, answers: Record<string, string>): boolean {
-  if (card.kind === 'interview_phrasing') return true;
-  return answers[card.id] !== undefined;
-}
 
 /** Full-screen review session: capped pack of due Recall/Speak cards (lesson-like UI). */
 export function ReviewPage() {
@@ -50,7 +55,7 @@ export function ReviewPage() {
   const [cards, setCards] = useState<PoolActivity[] | null>(null);
   const [index, setIndex] = useState(0);
   const [maxReached, setMaxReached] = useState(0);
-  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [attempts, setAttempts] = useState<Record<string, CardAttempt>>({});
   const [phrasingDrafts, setPhrasingDrafts] = useState<Record<string, string>>({});
   const [sampleOpen, setSampleOpen] = useState<Record<string, boolean>>({});
   const [finished, setFinished] = useState(false);
@@ -65,15 +70,17 @@ export function ReviewPage() {
 
   useEffect(() => {
     if (!hydrated || !roleId || !stackId || !courseId) return;
+    const record = useProgressStore.getState().byCourseId[courseId];
     const pool = getCourseReviewPoolByRoleStack(roleId, stackId);
     const session = pickReviewSession({
       pool,
-      scheduleByKey: useProgressStore.getState().byCourseId[courseId]?.recallItems ?? {},
+      completedLessonIds: record?.completedLessonIds ?? [],
+      scheduleByKey: record?.recallItems ?? {},
     });
     setCards(session);
     setIndex(0);
     setMaxReached(0);
-    setAnswers({});
+    setAttempts({});
     setPhrasingDrafts({});
     setSampleOpen({});
     setFinished(false);
@@ -82,20 +89,26 @@ export function ReviewPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional mount/workspace pick
   }, [hydrated, roleId, stackId, courseId]);
 
-  const current = cards?.[index];
-  const steps: LessonStep[] = useMemo(
-    () => (cards ?? []).map((card) => ({ kind: 'activity' as const, id: card.id, activity: card })),
+  // Local activity IDs may repeat across unit, stage and course pools.
+  const steps = useMemo(
+    () =>
+      (cards ?? []).map((card) => ({
+        kind: 'activity' as const,
+        id: poolActivityKey(card),
+        activity: card,
+      })),
     [cards],
   );
+  const current = steps[index];
   const tones = useMemo(
-    () => (cards ?? []).map((card) => activityAnswerTone(card, answers[card.id])),
-    [cards, answers],
+    () => steps.map((step) => stepAnswerTone(step, attempts)),
+    [steps, attempts],
   );
 
-  const markCurrentShown = useCallback(() => {
-    if (!courseId || !roleId || !stackId || !current) return;
-    const key = poolActivityKeys([current])[0];
-    if (!key || markedKeysRef.current.has(key)) return;
+  const markCurrentAnswered = useCallback(() => {
+    if (!roleId || !stackId || !current || current.activity.courseId !== courseId) return;
+    const key = current.id;
+    if (markedKeysRef.current.has(key)) return;
     markedKeysRef.current.add(key);
     markRecallShown(courseId, [key], {
       roleId,
@@ -106,15 +119,19 @@ export function ReviewPage() {
 
   useEffect(() => {
     if (finished || !current) return;
-    markCurrentShown();
-  }, [current, finished, markCurrentShown]);
+    const attempt = attempts[current.id];
+    if (!attempt) return;
+    if (attempt.revealed || attempt.incorrectChecks > 0 || attempt.speakConfirmed) {
+      markCurrentAnswered();
+    }
+  }, [attempts, current, finished, markCurrentAnswered]);
 
   useEffect(() => {
     scrollerRef.current?.scrollTo({ top: 0 });
   }, [index, finished]);
 
   const canGoBack = index > 0 || finished;
-  const canGoNext = current ? index < maxReached || isChoiceComplete(current, answers) : false;
+  const canGoNext = !finished && !!current && isStepComplete(current, attempts);
 
   const goBack = useCallback(() => {
     if (finished) {
@@ -125,29 +142,30 @@ export function ReviewPage() {
   }, [finished]);
 
   const goNext = useCallback(() => {
-    if (!cards || !current) return;
-    if (!isChoiceComplete(current, answers) && index >= maxReached) return;
-    if (index >= cards.length - 1) {
+    if (!canGoNext) return;
+    if (index >= steps.length - 1) {
       setFinished(true);
       return;
     }
     const nextIndex = index + 1;
     setIndex(nextIndex);
     setMaxReached((value) => Math.max(value, nextIndex));
-  }, [answers, cards, current, index, maxReached]);
+  }, [canGoNext, index, steps.length]);
 
   const selectAnswer = useCallback(
     (optionId: string) => {
-      if (!current || answers[current.id] !== undefined) return;
-      setAnswers((currentAnswers) => ({ ...currentAnswers, [current.id]: optionId }));
+      if (!current) return;
+      setAttempts((currentAttempts) =>
+        applySingleSelection(currentAttempts, current.id, current.activity, optionId),
+      );
     },
-    [answers, current],
+    [current],
   );
 
-  const optionIds = useMemo(
-    () => (finished || !current ? [] : choiceOptionIds(current)),
-    [current, finished],
-  );
+  const optionIds = useMemo(() => {
+    if (finished || !current || attempts[current.id]?.revealed) return [];
+    return choiceOptionIds(current.activity);
+  }, [attempts, current, finished]);
 
   useSessionKeyboard({
     onBack: goBack,
@@ -174,7 +192,7 @@ export function ReviewPage() {
   }
 
   const nextLabel = index >= cards.length - 1 ? 'Готово' : 'Далее';
-  const theoryHints = current ? getActivityTheoryHints(current) : null;
+  const theoryHints = current ? getActivityTheoryHints(current.activity) : null;
   const theoryCenter = theoryHints ? <TheoryHintsButton hints={theoryHints} /> : null;
 
   return (
@@ -206,6 +224,7 @@ export function ReviewPage() {
           : {
               canGoBack,
               canGoNext,
+              choiceCount: optionIds.length,
               nextLabel,
               onBack: goBack,
               onNext: goNext,
@@ -233,15 +252,32 @@ export function ReviewPage() {
       ) : current ? (
         <section className="bg-card ring-foreground/10 rounded-2xl p-5 ring-1 sm:p-6">
           <ActivityStep
-            activity={current}
-            selectedId={answers[current.id]}
+            activity={current.activity}
+            attempt={attempts[current.id]}
             phrasingDraft={phrasingDrafts[current.id] ?? ''}
             sampleOpen={sampleOpen[current.id] === true}
             onSelect={selectAnswer}
+            onDraft={(draft) =>
+              setAttempts((currentAttempts) => withDraft(currentAttempts, current.id, draft))
+            }
+            onSubmit={(draft, submitted) =>
+              setAttempts((currentAttempts) =>
+                applyCheck(currentAttempts, current.id, current.activity, draft, submitted),
+              )
+            }
+            onRetry={() =>
+              setAttempts((currentAttempts) => retryAfterSoftWrong(currentAttempts, current.id))
+            }
+            onReveal={() =>
+              setAttempts((currentAttempts) => revealAfterSoftWrong(currentAttempts, current.id))
+            }
             onPhrasingDraft={(value) =>
               setPhrasingDrafts((drafts) => ({ ...drafts, [current.id]: value }))
             }
             onRevealSample={() => setSampleOpen((open) => ({ ...open, [current.id]: true }))}
+            onConfirmSpeak={() =>
+              setAttempts((currentAttempts) => confirmSpeak(currentAttempts, current.id))
+            }
           />
         </section>
       ) : null}

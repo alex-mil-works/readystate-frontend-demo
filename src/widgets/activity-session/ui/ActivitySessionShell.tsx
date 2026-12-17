@@ -12,6 +12,7 @@ export type ActivitySessionFooter = {
   canGoBack: boolean;
   canGoNext: boolean;
   nextLabel: string;
+  choiceCount?: number;
   onBack: () => void;
   onNext: () => void;
   /** Optional control between Назад and Далее (e.g. theory «Подсказка»). */
@@ -44,7 +45,7 @@ export function ActivitySessionShell({
   children: ReactNode;
 }) {
   return (
-    <div className="bg-background flex min-h-svh flex-col">
+    <div className="bg-background flex h-dvh flex-col">
       <header className="border-border bg-background/90 sticky top-0 z-10 border-b backdrop-blur-sm">
         <div className="mx-auto flex w-full max-w-xl items-center gap-2 px-3 py-2.5 sm:px-4">
           <Button
@@ -73,15 +74,16 @@ export function ActivitySessionShell({
         <div className="mx-auto w-full max-w-xl px-4 pb-3">{progress}</div>
       </header>
 
-      <main ref={scrollerRef} className="flex flex-1 flex-col overflow-y-auto">
+      <main ref={scrollerRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <div className="mx-auto flex w-full max-w-xl flex-1 flex-col px-4 py-4 sm:py-6">
           {children}
           {footer ? (
             <div className="bg-background sticky bottom-0 mt-5 pt-1 pb-1">
-              <div className="flex items-center gap-2 sm:gap-3">
+              <div className="flex items-center gap-1 sm:gap-3">
                 <Button
                   type="button"
                   variant="ghost"
+                  className="max-sm:px-2"
                   disabled={!footer.canGoBack}
                   aria-label="Назад"
                   onClick={footer.onBack}
@@ -92,6 +94,7 @@ export function ActivitySessionShell({
                 <div className="flex min-w-0 flex-1 justify-center">{footer.center ?? null}</div>
                 <Button
                   type="button"
+                  className="max-sm:px-2"
                   disabled={!footer.canGoNext}
                   aria-label={footer.nextLabel}
                   onClick={footer.onNext}
@@ -100,7 +103,7 @@ export function ActivitySessionShell({
                   <Icon icon={ArrowRight01Icon} size={16} />
                 </Button>
               </div>
-              {showKeyboardHints ? <SessionKeyboardHints /> : null}
+              {showKeyboardHints ? <SessionKeyboardHints choiceCount={footer.choiceCount} /> : null}
             </div>
           ) : null}
         </div>

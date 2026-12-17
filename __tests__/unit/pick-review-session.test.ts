@@ -5,9 +5,12 @@ import {
   REVIEW_DAY_MS,
   REVIEW_SESSION_SIZE,
   countDueReviewCards,
+  earliestFutureDueAt,
+  filterReviewPoolByCompletedLessons,
   isRecallDue,
   nextDueAt,
   pickReviewSession,
+  resolveReviewEmptyKind,
   reviewIntervalMs,
 } from '@/shared/lib/engine';
 
@@ -60,40 +63,121 @@ describe('isRecallDue', () => {
   });
 });
 
-describe('pickReviewSession', () => {
+describe('resolveReviewEmptyKind / earliestFutureDueAt', () => {
+  const now = 1_000;
+
+  it('reports no_completed when no lessons are done', () => {
+    expect(
+      resolveReviewEmptyKind({
+        completedLessonIds: [],
+        scheduleByKey: {},
+        now,
+      }),
+    ).toEqual({ kind: 'no_completed' });
+  });
+
+  it('reports scheduled with the soonest future dueAt', () => {
+    expect(
+      resolveReviewEmptyKind({
+        completedLessonIds: ['L001'],
+        scheduleByKey: {
+          a: { lastShownAt: 1, showCount: 1, dueAt: now + 500 },
+          b: { lastShownAt: 1, showCount: 1, dueAt: now + 100 },
+          c: { lastShownAt: 1, showCount: 1, dueAt: now - 1 },
+        },
+        now,
+      }),
+    ).toEqual({ kind: 'scheduled', nextDueAt: now + 100 });
+    expect(
+      earliestFutureDueAt(
+        {
+          a: { dueAt: now + 50 },
+          b: { dueAt: now },
+        },
+        now,
+      ),
+    ).toBe(now + 50);
+  });
+
+  it('falls back to generic when completed but nothing is scheduled ahead', () => {
+    expect(
+      resolveReviewEmptyKind({
+        completedLessonIds: ['L001'],
+        scheduleByKey: {},
+        now,
+      }),
+    ).toEqual({ kind: 'generic' });
+  });
+});
+
+describe('filterReviewPoolByCompletedLessons / pickReviewSession', () => {
+  const completedIds = ['L001', 'L002'];
   const pool = [
-    card('a'),
-    card('b'),
-    card('c'),
-    card('d'),
-    card('e'),
-    card('f'),
-    card('g'),
-    card('h'),
-    card('i'),
-    card('j'),
-    card('k'),
+    card('a', { reinforces: ['L001'] }),
+    card('b', { reinforces: ['L001'] }),
+    card('c', { reinforces: ['L002'] }),
+    card('d', { reinforces: ['L002'] }),
+    card('e', { reinforces: ['L001'] }),
+    card('f', { reinforces: ['L001'] }),
+    card('g', { reinforces: ['L002'] }),
+    card('h', { reinforces: ['L002'] }),
+    card('i', { reinforces: ['L001'] }),
+    card('j', { reinforces: ['L002'] }),
+    card('k', { reinforces: ['L001'] }),
+    card('locked', { reinforces: ['L099'] }),
+    card('bridge', { reinforces: ['L001', 'L099'] }),
+    card('orphan'),
   ];
 
-  it('returns at most REVIEW_SESSION_SIZE due cards', () => {
+  it('excludes cards until every reinforced lesson is completed', () => {
+    expect(filterReviewPoolByCompletedLessons(pool, ['L001']).map((item) => item.id)).toEqual([
+      'a',
+      'b',
+      'e',
+      'f',
+      'i',
+      'k',
+    ]);
+    expect(filterReviewPoolByCompletedLessons(pool, []).map((item) => item.id)).toEqual([]);
+    expect(
+      filterReviewPoolByCompletedLessons(
+        [card('bridge', { reinforces: ['L001', 'L002'] })],
+        ['L001', 'L002'],
+      ).map((item) => item.id),
+    ).toEqual(['bridge']);
+  });
+
+  it('returns at most REVIEW_SESSION_SIZE due cards from completed lessons', () => {
     const picked = pickReviewSession({
       pool,
+      completedLessonIds: completedIds,
       random: () => 0,
     });
     expect(picked.length).toBeLessThanOrEqual(REVIEW_SESSION_SIZE);
     expect(picked).toHaveLength(REVIEW_SESSION_SIZE);
+    expect(picked.every((item) => item.reinforces?.every((id) => completedIds.includes(id)))).toBe(
+      true,
+    );
+  });
+
+  it('returns empty when no lessons are completed', () => {
+    expect(pickReviewSession({ pool, completedLessonIds: [], random: () => 0 })).toEqual([]);
+    expect(countDueReviewCards({ pool, completedLessonIds: [] })).toBe(0);
   });
 
   it('returns empty when nothing is due', () => {
     const future = Date.now() + REVIEW_DAY_MS;
+    const covered = filterReviewPoolByCompletedLessons(pool, completedIds);
     const scheduleByKey = Object.fromEntries(
-      pool.map((item) => [item.contentUid!, { lastShownAt: 1, showCount: 1, dueAt: future }]),
+      covered.map((item) => [item.contentUid!, { lastShownAt: 1, showCount: 1, dueAt: future }]),
     );
-    expect(pickReviewSession({ pool, scheduleByKey, random: () => 0 })).toEqual([]);
-    expect(countDueReviewCards({ pool, scheduleByKey })).toBe(0);
+    expect(
+      pickReviewSession({ pool, completedLessonIds: completedIds, scheduleByKey, random: () => 0 }),
+    ).toEqual([]);
+    expect(countDueReviewCards({ pool, completedLessonIds: completedIds, scheduleByKey })).toBe(0);
   });
 
-  it('only picks due subset', () => {
+  it('only picks due subset among completed-lesson cards', () => {
     const now = 5_000;
     const scheduleByKey = {
       'uid-a': { lastShownAt: 1, showCount: 1, dueAt: now - 1 },
@@ -101,7 +185,13 @@ describe('pickReviewSession', () => {
     };
     const picked = pickReviewSession({
       n: 10,
-      pool: [card('a'), card('b'), card('c')],
+      pool: [
+        card('a', { reinforces: ['L001'] }),
+        card('b', { reinforces: ['L001'] }),
+        card('c', { reinforces: ['L001'] }),
+        card('later', { reinforces: ['L099'] }),
+      ],
+      completedLessonIds: ['L001'],
       scheduleByKey,
       now,
       random: () => 0,
@@ -110,5 +200,6 @@ describe('pickReviewSession', () => {
     expect(ids).toContain('a');
     expect(ids).toContain('c');
     expect(ids).not.toContain('b');
+    expect(ids).not.toContain('later');
   });
 });
