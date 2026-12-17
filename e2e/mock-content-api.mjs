@@ -23,8 +23,8 @@ function sendJson(res, status, body) {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET,OPTIONS',
-    'Access-Control-Allow-Headers': 'Accept, Content-Type',
+    'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+    'Access-Control-Allow-Headers': 'Accept, Content-Type, Authorization',
     'Content-Length': Buffer.byteLength(payload),
   });
   res.end(payload);
@@ -36,33 +36,34 @@ const server = createServer((req, res) => {
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
       'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET,OPTIONS',
-      'Access-Control-Allow-Headers': 'Accept, Content-Type',
+      'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+      'Access-Control-Allow-Headers': 'Accept, Content-Type, Authorization',
     });
     res.end();
     return;
   }
 
-  if (req.method !== 'GET') {
-    sendJson(res, 405, { error: 'method_not_allowed' });
-    return;
-  }
-
-  if (url.pathname === '/v1/health') {
+  if (url.pathname === '/v1/health' && req.method === 'GET') {
     sendJson(res, 200, {
       ok: true,
       artifacts: { ready: true, courseCount: Object.keys(courses).length },
+      accessConfigured: false,
     });
     return;
   }
 
-  if (url.pathname === '/v1/disciplines') {
+  if (url.pathname === '/v1/disciplines' && req.method === 'GET') {
     sendJson(res, 200, { roles });
     return;
   }
 
+  if (url.pathname === '/v1/access' && req.method === 'GET') {
+    sendJson(res, 200, { configured: false, demo: false });
+    return;
+  }
+
   const courseMatch = url.pathname.match(/^\/v1\/courses\/([^/]+)\/([^/]+)\/?$/);
-  if (courseMatch) {
+  if (courseMatch && req.method === 'GET') {
     const key = `${courseMatch[1]}/${courseMatch[2]}`;
     const course = courses[key];
     if (!course) {
@@ -73,7 +74,8 @@ const server = createServer((req, res) => {
       });
       return;
     }
-    sendJson(res, 200, { course });
+    // E2E uses full fixtures (ACCESS_CODE unset locally).
+    sendJson(res, 200, { course, demo: false });
     return;
   }
 

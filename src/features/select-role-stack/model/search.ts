@@ -1,5 +1,10 @@
 import { type CoursePreview, getCourseById, getCourseByRoleStack } from '@/shared/config';
-import { getCompiledCourseByRoleStack } from '@/shared/content/generated';
+import { getCompiledCourseByRoleStack, getCompiledLesson } from '@/shared/content/generated';
+import {
+  MERGED_EQUALITY_LESSON,
+  OLD_EQUALITY_LESSON,
+  OLD_NULLISH_LESSON,
+} from '@/shared/lib/progress/convert';
 
 import {
   DEFAULT_ROLE_ID,
@@ -50,7 +55,7 @@ export function courseForSearch(roleId: string, stackId: string): CoursePreview 
 export type CourseWorkspaceState =
   { kind: 'ready'; course: CoursePreview } | { kind: 'coming_soon' } | { kind: 'missing_bundle' };
 
-/** Available stack without compiled JSON is a load error; unavailable stack stays «Скоро». */
+/** Available stack without compiled JSON is a load error; unavailable stack stays coming_soon. */
 export function resolveCourseWorkspace(
   roleId: string,
   stackId: string,
@@ -132,8 +137,8 @@ const LEGACY_LESSON_ID_BY_ROLE_STACK: Record<string, Record<string, string>> = {
   'frontend/react': {
     L001: 'L001-js-values-model',
     L002: 'L002-js-typeof-primitives',
-    L003: 'L003-js-equality-coercion',
-    L004: 'L004-js-truthiness-nullish',
+    L003: OLD_EQUALITY_LESSON,
+    L004: OLD_NULLISH_LESSON,
     L005: 'L005-js-objects-ownership',
     L006: 'L006-js-arrays-iteration',
     L007: 'L007-js-mutation-copies',
@@ -156,8 +161,15 @@ const LEGACY_LESSON_ID_BY_ROLE_STACK: Record<string, Record<string, string>> = {
 };
 
 function resolveLegacyLessonId(roleId: string, stackId: string, lessonId: string): string {
-  const map = LEGACY_LESSON_ID_BY_ROLE_STACK[`${roleId}/${stackId}`];
-  return map?.[lessonId] ?? lessonId;
+  const courseId = `${roleId}/${stackId}`;
+  const resolved = LEGACY_LESSON_ID_BY_ROLE_STACK[courseId]?.[lessonId] ?? lessonId;
+  if (
+    courseId === 'frontend/react' &&
+    (resolved === OLD_EQUALITY_LESSON || resolved === OLD_NULLISH_LESSON) &&
+    getCompiledLesson(courseId, MERGED_EQUALITY_LESSON)
+  )
+    return MERGED_EQUALITY_LESSON;
+  return resolved;
 }
 
 /** Short lesson id on a canonical role/stack URL → semantic lesson path. */

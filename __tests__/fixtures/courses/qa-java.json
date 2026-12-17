@@ -164,13 +164,13 @@
                   "prompt": "Что сравнивает `==` для reference-объектов в Java?\n",
                   "options": [
                     {
-                      "id": "a",
-                      "text": "Содержимое объектов"
-                    },
-                    {
                       "id": "b",
                       "text": "Identity (ссылки)",
                       "correct": true
+                    },
+                    {
+                      "id": "a",
+                      "text": "Содержимое объектов"
                     },
                     {
                       "id": "c",
@@ -271,13 +271,13 @@
                   "prompt": "Что обычно лучше для раннего выхода в тест-хелпере?\n",
                   "options": [
                     {
-                      "id": "a",
-                      "text": "Глубокая вложенность без return"
-                    },
-                    {
                       "id": "b",
                       "text": "Ранний `return` после проверки условия",
                       "correct": true
+                    },
+                    {
+                      "id": "a",
+                      "text": "Глубокая вложенность без return"
                     },
                     {
                       "id": "c",
@@ -758,13 +758,13 @@
                   "prompt": "Что такое overloading методов?\n",
                   "options": [
                     {
-                      "id": "a",
-                      "text": "Переопределение метода в подклассе (@Override)"
-                    },
-                    {
                       "id": "b",
                       "text": "Несколько методов с одним именем и разными параметрами",
                       "correct": true
+                    },
+                    {
+                      "id": "a",
+                      "text": "Переопределение метода в подклассе (@Override)"
                     },
                     {
                       "id": "c",
@@ -785,13 +785,13 @@
                   "prompt": "Какой метод в test helper предпочтительнее?\n",
                   "options": [
                     {
-                      "id": "a",
-                      "text": "`void runEverything()` на 150 строк — login, API, DB, assert"
-                    },
-                    {
                       "id": "b",
                       "text": "`loginAs(user)` + `fetchOrder(id)` + отдельные asserts в тесте",
                       "correct": true
+                    },
+                    {
+                      "id": "a",
+                      "text": "`void runEverything()` на 150 строк — login, API, DB, assert"
                     },
                     {
                       "id": "c",
@@ -1114,13 +1114,13 @@
                   "question": "Что выведет программа?",
                   "choices": [
                     {
-                      "id": "a",
-                      "text": "3"
-                    },
-                    {
                       "id": "b",
                       "text": "9",
                       "correct": true
+                    },
+                    {
+                      "id": "a",
+                      "text": "3"
                     },
                     {
                       "id": "c",
@@ -1169,17 +1169,17 @@
                   "question": "Что выведет программа?",
                   "choices": [
                     {
+                      "id": "c",
+                      "text": "2",
+                      "correct": true
+                    },
+                    {
                       "id": "a",
                       "text": "0"
                     },
                     {
                       "id": "b",
                       "text": "1"
-                    },
-                    {
-                      "id": "c",
-                      "text": "2",
-                      "correct": true
                     },
                     {
                       "id": "d",
@@ -2379,13 +2379,13 @@
                   "question": "Что выведет программа?",
                   "choices": [
                     {
-                      "id": "a",
-                      "text": "1"
-                    },
-                    {
                       "id": "b",
                       "text": "2",
                       "correct": true
+                    },
+                    {
+                      "id": "a",
+                      "text": "1"
                     },
                     {
                       "id": "c",

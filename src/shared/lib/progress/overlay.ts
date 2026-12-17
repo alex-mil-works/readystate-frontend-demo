@@ -1,6 +1,8 @@
 import {
   type CoursePreview,
+  type LessonGroupPreview,
   type LessonProgress,
+  type StagePreview,
   type UnitItemPreview,
   flattenStagesToUnits,
 } from '@/shared/config/course-model';
@@ -19,20 +21,62 @@ function overlayItemProgress(
   return { completed: 0, total };
 }
 
-/** Merge localStorage lesson progress onto a compiled course preview. */
+/**
+ * Sequential unlock inside one stage (document order across units → lessons).
+ * Stages stay fully visible; the first lesson of each stage is open.
+ * Later units/lessons unlock only after the previous lesson is completed.
+ * Already started/completed lessons stay open (legacy progress).
+ */
+function applyStageSequentialLocks(
+  stage: StagePreview,
+  record: CourseProgressRecord | undefined,
+): LessonGroupPreview[] {
+  const completed = new Set(record?.completedLessonIds ?? []);
+  const started = new Set(record?.startedLessonIds ?? []);
+
+  const flat: Array<{ groupIndex: number; itemIndex: number; item: UnitItemPreview }> = [];
+  stage.groups.forEach((group, groupIndex) => {
+    group.items.forEach((item, itemIndex) => {
+      flat.push({ groupIndex, itemIndex, item });
+    });
+  });
+
+  const lockedById = new Map<string, boolean>();
+  flat.forEach((entry, index) => {
+    const playable = entry.item.playable !== false;
+    if (!playable) {
+      lockedById.set(entry.item.id, true);
+      return;
+    }
+    if (index === 0) {
+      lockedById.set(entry.item.id, false);
+      return;
+    }
+    const previous = flat[index - 1]?.item;
+    const previousDone = previous ? completed.has(previous.id) : false;
+    const selfOpen = completed.has(entry.item.id) || started.has(entry.item.id);
+    lockedById.set(entry.item.id, !(previousDone || selfOpen));
+  });
+
+  return stage.groups.map((group) => ({
+    ...group,
+    items: group.items.map((item) => ({
+      ...item,
+      progress: overlayItemProgress(item, record),
+      locked: lockedById.get(item.id) === true,
+      playable: item.playable !== false,
+    })),
+  }));
+}
+
+/** Merge local lesson progress + sequential locks onto a compiled course preview. */
 export function overlayCourseProgress(
   course: CoursePreview,
   record: CourseProgressRecord | undefined,
 ): CoursePreview {
   const stages = course.stages.map((stage) => ({
     ...stage,
-    groups: stage.groups.map((group) => ({
-      ...group,
-      items: group.items.map((item) => ({
-        ...item,
-        progress: overlayItemProgress(item, record),
-      })),
-    })),
+    groups: applyStageSequentialLocks(stage, record),
   }));
 
   return {
@@ -40,4 +84,21 @@ export function overlayCourseProgress(
     stages,
     units: flattenStagesToUnits(stages),
   };
+}
+
+/** Whether a lesson is locked on the map for this progress record. */
+export function isLessonLockedOnMap(
+  course: CoursePreview,
+  record: CourseProgressRecord | undefined,
+  lessonId: string,
+): boolean {
+  const mapped = overlayCourseProgress(course, record);
+  for (const stage of mapped.stages) {
+    for (const group of stage.groups) {
+      for (const item of group.items) {
+        if (item.id === lessonId) return item.locked === true;
+      }
+    }
+  }
+  return false;
 }

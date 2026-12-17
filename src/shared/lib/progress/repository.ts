@@ -1,4 +1,12 @@
-import { courseToRecord, documentToRecords, recordToCourse, recordsToDocument } from './convert';
+import { getCompiledLesson } from '@/shared/content/registry';
+
+import {
+  MERGED_EQUALITY_LESSON,
+  courseToRecord,
+  documentToRecords,
+  recordToCourse,
+  recordsToDocument,
+} from './convert';
 import { type CourseRow, type ItemRow, type LessonRow, getProgressDb } from './db';
 import {
   type ProgressCourse,
@@ -19,7 +27,13 @@ export async function loadAllRecords(): Promise<Record<string, CourseProgressRec
   for (const course of courses) {
     const lessons = await db.lessons.where('courseId').equals(course.courseId).toArray();
     const items = await db.items.where('courseId').equals(course.courseId).toArray();
-    byCourseId[course.courseId] = courseToRecord(rowsToCourse(course, lessons, items));
+    const mergeEquality =
+      course.courseId === 'frontend/react' &&
+      Boolean(getCompiledLesson(course.courseId, MERGED_EQUALITY_LESSON));
+    byCourseId[course.courseId] = courseToRecord(
+      rowsToCourse(course, lessons, items),
+      mergeEquality,
+    );
   }
 
   return byCourseId;

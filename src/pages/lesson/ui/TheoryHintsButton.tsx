@@ -23,9 +23,7 @@ export function TheoryHintsButton({ hints }: { hints: ActivityHint[] }) {
       <DialogContent className="gap-5">
         <DialogHeader>
           <DialogTitle>Теория</DialogTitle>
-          <DialogDescription>
-            Короткий инсайт по теме — можно закрыть и ответить снова.
-          </DialogDescription>
+          <DialogDescription>Короткое напоминание по теме задания.</DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-5">
           {hints.map((hint) => (

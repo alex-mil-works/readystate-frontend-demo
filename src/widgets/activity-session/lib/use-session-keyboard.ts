@@ -1,19 +1,26 @@
 import { useEffect } from 'react';
 
 import type { Activity } from '@/shared/lib/content';
+import { displayChoices } from '@/shared/lib/engine';
 
-/** Option ids in display order for digit shortcuts (1–9). */
+/** Option ids in on-screen order for digit shortcuts (single-answer cards only). */
 export function choiceOptionIds(activity: Activity | undefined): string[] {
-  if (!activity) return [];
-  if (activity.kind === 'interview_phrasing') return [];
-  if (activity.kind === 'single_choice') return activity.options.map((option) => option.id);
-  return activity.choices.map((option) => option.id);
+  return displayChoices(activity).map((option) => option.id);
 }
 
 function isTypingTarget(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLElement &&
     (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT' || target.isContentEditable)
+  );
+}
+
+/** Digits and arrows stay with the field or the order controls, not the session. */
+export function shouldIgnoreSessionKey(target: EventTarget | null): boolean {
+  return (
+    isTypingTarget(target) ||
+    (target instanceof Element &&
+      target.closest('[data-activity-controls], [role="dialog"]') !== null)
   );
 }
 
@@ -35,7 +42,15 @@ export function useSessionKeyboard({
     if (!enabled) return;
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isTypingTarget(event.target)) return;
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        shouldIgnoreSessionKey(event.target)
+      )
+        return;
 
       if (event.key === 'ArrowLeft') {
         event.preventDefault();
@@ -49,6 +64,7 @@ export function useSessionKeyboard({
       }
 
       if (!onChooseOption || optionIds.length === 0) return;
+      if (event.repeat) return;
       const match = /^[1-9]$/.exec(event.key);
       if (!match) return;
       const optionId = optionIds[Number(match[0]) - 1];

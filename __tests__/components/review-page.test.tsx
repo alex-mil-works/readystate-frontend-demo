@@ -20,6 +20,7 @@ const { demoPool } = vi.hoisted(() => ({
         { id: 'b', text: 'No' },
       ],
       explain: 'Yes.',
+      reinforces: ['L001-js-values-model'],
       scope: 'unit' as const,
       courseId: 'frontend/react',
       stageId: 'S01',
@@ -28,7 +29,8 @@ const { demoPool } = vi.hoisted(() => ({
       contentUid: 'uid-review-1',
     },
     {
-      id: 'r2',
+      // Different pools can author the same local ID.
+      id: 'r1',
       kind: 'single_choice' as const,
       phase: 'revision' as const,
       prompt: 'Review card two?',
@@ -37,12 +39,47 @@ const { demoPool } = vi.hoisted(() => ({
         { id: 'b', text: 'Beta' },
       ],
       explain: 'Alpha.',
+      reinforces: ['L001-js-values-model'],
+      scope: 'unit' as const,
+      courseId: 'frontend/react',
+      stageId: 'S01',
+      unitId: 'U02',
+      sourcePath: 'fixture',
+      contentUid: 'uid-review-2',
+    },
+    {
+      id: 'r-retry',
+      kind: 'single_choice' as const,
+      phase: 'revision' as const,
+      prompt: 'Review retry card?',
+      options: [
+        { id: 'a', text: 'Right', correct: true as const },
+        { id: 'b', text: 'Wrong' },
+        { id: 'c', text: 'Also wrong' },
+      ],
+      explain: 'Right.',
+      reinforces: ['L001-js-values-model'],
+      scope: 'unit' as const,
+      courseId: 'frontend/react',
+      stageId: 'S01',
+      unitId: 'U03',
+      sourcePath: 'fixture',
+      contentUid: 'uid-review-retry',
+    },
+    {
+      id: 'speak-1',
+      kind: 'interview_phrasing' as const,
+      phase: 'phrasing' as const,
+      prompt: 'Speak about closures',
+      sampleAnswer: 'A function remembers its outer scope.',
+      rubric: 'Mention lexical scope.',
+      reinforces: ['L001-js-values-model'],
       scope: 'unit' as const,
       courseId: 'frontend/react',
       stageId: 'S01',
       unitId: 'U01',
       sourcePath: 'fixture',
-      contentUid: 'uid-review-2',
+      contentUid: 'uid-review-speak',
     },
   ],
 }));
@@ -67,6 +104,7 @@ function renderReview(path = '/courses/frontend/react/review') {
 
 describe('ReviewPage', () => {
   beforeEach(() => {
+    const future = Date.now() + 86_400_000;
     useProgressStore.setState({
       hydrated: true,
       byCourseId: {
@@ -75,11 +113,15 @@ describe('ReviewPage', () => {
           roleId: 'frontend',
           stackId: 'react',
           title: 'React Frontend',
-          startedLessonIds: [],
-          completedLessonIds: [],
+          startedLessonIds: ['L001-js-values-model'],
+          completedLessonIds: ['L001-js-values-model'],
           lessonTimes: {},
           shownRecallKeys: [],
-          recallItems: {},
+          // Keep Speak / retry fixtures out of the default two-card session unless a test opts in.
+          recallItems: {
+            'uid-review-speak': { lastShownAt: 1, showCount: 1, dueAt: future },
+            'uid-review-retry': { lastShownAt: 1, showCount: 1, dueAt: future },
+          },
           updatedAt: Date.now(),
         },
       },
@@ -99,13 +141,22 @@ describe('ReviewPage', () => {
     expect(
       await screen.findByText(firstIsOne ? /Review card two\?/ : /Review card one\?/),
     ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Готово' })).toBeDisabled();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Назад' }));
+    expect(screen.getByRole('option', { name: firstIsOne ? 'Yes' : 'Alpha' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await user.click(screen.getByRole('button', { name: 'Далее' }));
     await user.click(screen.getByRole('option', { name: firstIsOne ? 'Alpha' : 'Yes' }));
     await user.click(screen.getByRole('button', { name: 'Готово' }));
 
     expect(await screen.findByText('Повторение завершено')).toBeInTheDocument();
-    expect(
-      useProgressStore.getState().byCourseId['frontend/react']?.recallItems['uid-review-1'],
-    ).toMatchObject({ showCount: 1 });
+    expect(useProgressStore.getState().byCourseId['frontend/react']?.recallItems).toMatchObject({
+      'uid-review-1': { showCount: 1 },
+      'uid-review-2': { showCount: 1 },
+    });
     await user.click(screen.getByRole('button', { name: 'К курсу' }));
     expect(screen.getByText('Map')).toBeInTheDocument();
   });
@@ -129,13 +180,15 @@ describe('ReviewPage', () => {
           roleId: 'frontend',
           stackId: 'react',
           title: 'React Frontend',
-          startedLessonIds: [],
-          completedLessonIds: [],
+          startedLessonIds: ['L001-js-values-model'],
+          completedLessonIds: ['L001-js-values-model'],
           lessonTimes: {},
           shownRecallKeys: [],
           recallItems: {
             'uid-review-1': { lastShownAt: 1, showCount: 1, dueAt: future },
             'uid-review-2': { lastShownAt: 1, showCount: 1, dueAt: future },
+            'uid-review-speak': { lastShownAt: 1, showCount: 1, dueAt: future },
+            'uid-review-retry': { lastShownAt: 1, showCount: 1, dueAt: future },
           },
           updatedAt: Date.now(),
         },
@@ -147,5 +200,109 @@ describe('ReviewPage', () => {
     await waitFor(() => {
       expect(screen.getByText('Map')).toBeInTheDocument();
     });
+  });
+
+  it('redirects to the map when no lessons are completed yet', async () => {
+    useProgressStore.setState({
+      hydrated: true,
+      byCourseId: {
+        'frontend/react': {
+          courseId: 'frontend/react',
+          roleId: 'frontend',
+          stackId: 'react',
+          title: 'React Frontend',
+          startedLessonIds: [],
+          completedLessonIds: [],
+          lessonTimes: {},
+          shownRecallKeys: [],
+          recallItems: {},
+          updatedAt: Date.now(),
+        },
+      },
+    });
+
+    renderReview();
+
+    await waitFor(() => {
+      expect(screen.getByText('Map')).toBeInTheDocument();
+    });
+  });
+
+  it('schedules a card once across soft miss, retry, and correct answer', async () => {
+    const user = userEvent.setup();
+    const future = Date.now() + 86_400_000;
+    useProgressStore.setState({
+      hydrated: true,
+      byCourseId: {
+        'frontend/react': {
+          courseId: 'frontend/react',
+          roleId: 'frontend',
+          stackId: 'react',
+          title: 'React Frontend',
+          startedLessonIds: ['L001-js-values-model'],
+          completedLessonIds: ['L001-js-values-model'],
+          lessonTimes: {},
+          shownRecallKeys: [],
+          recallItems: {
+            'uid-review-1': { lastShownAt: 1, showCount: 1, dueAt: future },
+            'uid-review-2': { lastShownAt: 1, showCount: 1, dueAt: future },
+            'uid-review-speak': { lastShownAt: 1, showCount: 1, dueAt: future },
+          },
+          updatedAt: Date.now(),
+        },
+      },
+    });
+
+    renderReview();
+    expect(await screen.findByText('Review retry card?')).toBeInTheDocument();
+    await user.click(screen.getByRole('option', { name: 'Wrong' }));
+    expect(screen.getByRole('button', { name: 'Попробовать ещё' })).toBeInTheDocument();
+    expect(useProgressStore.getState().byCourseId['frontend/react']?.recallItems).toMatchObject({
+      'uid-review-retry': { showCount: 1 },
+    });
+    await user.click(screen.getByRole('button', { name: 'Попробовать ещё' }));
+    await user.click(screen.getByRole('option', { name: 'Right' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Верно');
+    expect(
+      useProgressStore.getState().byCourseId['frontend/react']?.recallItems?.['uid-review-retry']
+        ?.showCount,
+    ).toBe(1);
+  });
+
+  it('keeps Speak due until the learner confirms «Ответил»', async () => {
+    const user = userEvent.setup();
+    const future = Date.now() + 86_400_000;
+    useProgressStore.setState({
+      hydrated: true,
+      byCourseId: {
+        'frontend/react': {
+          courseId: 'frontend/react',
+          roleId: 'frontend',
+          stackId: 'react',
+          title: 'React Frontend',
+          startedLessonIds: ['L001-js-values-model'],
+          completedLessonIds: ['L001-js-values-model'],
+          lessonTimes: {},
+          shownRecallKeys: [],
+          recallItems: {
+            'uid-review-1': { lastShownAt: 1, showCount: 1, dueAt: future },
+            'uid-review-2': { lastShownAt: 1, showCount: 1, dueAt: future },
+            'uid-review-retry': { lastShownAt: 1, showCount: 1, dueAt: future },
+          },
+          updatedAt: Date.now(),
+        },
+      },
+    });
+
+    renderReview();
+    expect(await screen.findByText('Speak about closures')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Показать образец/ }));
+    expect(
+      useProgressStore.getState().byCourseId['frontend/react']?.recallItems?.['uid-review-speak'],
+    ).toBeUndefined();
+    await user.click(screen.getByRole('button', { name: 'Ответил' }));
+    expect(
+      useProgressStore.getState().byCourseId['frontend/react']?.recallItems?.['uid-review-speak'],
+    ).toMatchObject({ showCount: 1 });
   });
 });

@@ -5,7 +5,7 @@ import {
   type UnitItemPreview,
   flattenStagesToUnits,
 } from '@/shared/config/course-model';
-import { courseCompositeId, parseCourseCompositeId } from '@/shared/lib/progress';
+import { courseCompositeId, parseCourseCompositeId } from '@/shared/lib/progress/content-uid';
 
 import type { CourseContentBundle, StageContentBundle, UnitContentBundle } from './types';
 import type { PoolActivity } from './types';

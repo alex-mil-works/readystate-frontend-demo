@@ -34,9 +34,6 @@ export default defineConfig({
       timeout: 120_000,
       env: {
         VITE_CONTENT_API_URL: mockApiOrigin,
-        ...(process.env.VITE_SITE_PASSWORD
-          ? { VITE_SITE_PASSWORD: process.env.VITE_SITE_PASSWORD }
-          : {}),
       },
     },
   ],

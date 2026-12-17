@@ -7,16 +7,28 @@ import CheckmarkCircle02Icon from '@hugeicons/core-free-icons/CheckmarkCircle02I
 import { getCourseByRoleStack } from '@/shared/config';
 import {
   getCompiledLessonByRoleStack,
-  getLessonPoolContextByRoleStack,
+  getCourseReviewPoolByRoleStack,
 } from '@/shared/content/generated';
-import type { PoolActivity } from '@/shared/lib/content';
-import { pickRecall, poolActivityKeys } from '@/shared/lib/engine';
-import { courseCompositeId } from '@/shared/lib/progress';
+import {
+  type CardAttempt,
+  applyCheck,
+  applySingleSelection,
+  confirmSpeak,
+  countDueReviewCards,
+  retryAfterSoftWrong,
+  revealAfterSoftWrong,
+  withDraft,
+} from '@/shared/lib/engine';
+import { courseCompositeId, isLessonLockedOnMap } from '@/shared/lib/progress';
 import { useProgressStore } from '@/shared/lib/store/progress-store';
 import { useDocumentTitle } from '@/shared/lib/use-document-title';
 import { Button, Icon } from '@/shared/ui/kit';
 
-import { homePathForRoleStack, legacyLessonIdRedirect } from '@/features/select-role-stack';
+import {
+  homePathForRoleStack,
+  legacyLessonIdRedirect,
+  reviewPathForRoleStack,
+} from '@/features/select-role-stack';
 
 import {
   ActivitySessionShell,
@@ -24,23 +36,12 @@ import {
   useSessionKeyboard,
 } from '@/widgets/activity-session';
 
-import { type LessonStep, activityAnswerTone, lessonToSteps, stepAnswerTone } from '../model/steps';
+import { isStepComplete, lessonToSteps, stepAnswerTone } from '../model/steps';
 import { ActivityStep } from './ActivityStep';
 import { InsightStep } from './InsightStep';
-import { PostLessonRecall } from './PostLessonRecall';
 import { StepProgress } from './StepProgress';
 import { TheoryHintsButton } from './TheoryHintsButton';
 import { getActivityTheoryHints } from './get-activity-theory-hints';
-
-const POST_LESSON_RECALL_COUNT = 2;
-
-function isChoiceComplete(step: LessonStep, answers: Record<string, string>): boolean {
-  if (step.kind === 'insight') return true;
-  if (step.activity.kind === 'interview_phrasing') return true;
-  return answers[step.id] !== undefined;
-}
-
-const EMPTY_RECALL_KEYS: string[] = [];
 
 /** Full-screen lesson player: one step card at a time. */
 export function LessonPage() {
@@ -66,71 +67,75 @@ export function LessonPage() {
 
   const [index, setIndex] = useState(0);
   const [maxReached, setMaxReached] = useState(0);
-  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [attempts, setAttempts] = useState<Record<string, CardAttempt>>({});
   const [phrasingDrafts, setPhrasingDrafts] = useState<Record<string, string>>({});
   const [sampleOpen, setSampleOpen] = useState<Record<string, boolean>>({});
   const [finished, setFinished] = useState(false);
-  const [bonusCards, setBonusCards] = useState<PoolActivity[] | null>(null);
-  const [bonusIndex, setBonusIndex] = useState(0);
-  const [bonusMaxReached, setBonusMaxReached] = useState(0);
-  const [bonusAnswers, setBonusAnswers] = useState<Record<string, string>>({});
+  const completionRecorded = useRef(false);
   const scrollerRef = useRef<HTMLElement>(null);
   const markLessonStarted = useProgressStore((state) => state.markLessonStarted);
   const markLessonCompleted = useProgressStore((state) => state.markLessonCompleted);
-  const markRecallShown = useProgressStore((state) => state.markRecallShown);
-  const shownRecallKeys = useProgressStore((state) => {
-    const resolved = roleId && stackId ? courseCompositeId(roleId, stackId) : '';
-    return state.byCourseId[resolved]?.shownRecallKeys ?? EMPTY_RECALL_KEYS;
-  });
-
-  useDocumentTitle(lesson?.title);
 
   const resolvedCourseId = useMemo(() => {
     if (roleId && stackId) return courseCompositeId(roleId, stackId);
     return '';
   }, [roleId, stackId]);
 
-  const poolContext = useMemo(() => {
-    if (!lessonId || !roleId || !stackId) return undefined;
-    return getLessonPoolContextByRoleStack(roleId, stackId, lessonId);
-  }, [roleId, stackId, lessonId]);
+  const progressRecord = useProgressStore((state) =>
+    resolvedCourseId ? state.byCourseId[resolvedCourseId] : undefined,
+  );
+  const coursePreview = useMemo(
+    () => (roleId && stackId ? getCourseByRoleStack(roleId, stackId) : undefined),
+    [roleId, stackId],
+  );
+  const lessonLocked = Boolean(
+    lesson &&
+    lessonId &&
+    coursePreview &&
+    isLessonLockedOnMap(coursePreview, progressRecord, lessonId),
+  );
 
-  const availableBonus = useMemo(() => {
-    if (!poolContext || !lessonId) return [];
-    return pickRecall({
-      n: POST_LESSON_RECALL_COUNT,
-      scope: 'unit',
-      pool: poolContext.unitPool,
-      lessonId,
-      recentlyShown: shownRecallKeys,
+  useDocumentTitle(lesson?.title);
+
+  const dueReviewCount = useMemo(() => {
+    if (!finished || !roleId || !stackId) return 0;
+    return countDueReviewCards({
+      pool: getCourseReviewPoolByRoleStack(roleId, stackId),
+      completedLessonIds: progressRecord?.completedLessonIds ?? [],
+      scheduleByKey: progressRecord?.recallItems ?? {},
     });
-  }, [poolContext, lessonId, shownRecallKeys]);
+  }, [finished, progressRecord, roleId, stackId]);
 
   // Reset player state when switching lessons
   useEffect(() => {
+    completionRecorded.current = false;
     setIndex(0);
     setMaxReached(0);
-    setAnswers({});
+    setAttempts({});
     setPhrasingDrafts({});
     setSampleOpen({});
     setFinished(false);
-    setBonusCards(null);
-    setBonusIndex(0);
-    setBonusMaxReached(0);
-    setBonusAnswers({});
   }, [roleId, stackId, lessonId]);
 
   useEffect(() => {
-    if (!lesson || !lessonId || !resolvedCourseId) return;
-    const preview = roleId && stackId ? getCourseByRoleStack(roleId, stackId) : undefined;
+    if (!lesson || !lessonId || !resolvedCourseId || lessonLocked) return;
     markLessonStarted({
       courseId: resolvedCourseId,
-      roleId: preview?.roleId ?? roleId ?? '',
-      stackId: preview?.stackId ?? stackId ?? '',
-      title: preview?.title ?? lesson.title,
+      roleId: coursePreview?.roleId ?? roleId ?? '',
+      stackId: coursePreview?.stackId ?? stackId ?? '',
+      title: coursePreview?.title ?? lesson.title,
       lessonId,
     });
-  }, [lesson, lessonId, markLessonStarted, resolvedCourseId, roleId, stackId]);
+  }, [
+    coursePreview,
+    lesson,
+    lessonId,
+    lessonLocked,
+    markLessonStarted,
+    resolvedCourseId,
+    roleId,
+    stackId,
+  ]);
 
   const goTo = useCallback((nextIndex: number) => {
     setIndex(nextIndex);
@@ -138,60 +143,29 @@ export function LessonPage() {
   }, []);
 
   const current = steps[index];
-  const inBonus = bonusCards !== null && bonusCards.length > 0;
-  const canGoBack = inBonus ? bonusIndex > 0 : finished || index > 0;
-  const canGoNext = current ? index < maxReached || isChoiceComplete(current, answers) : false;
+  const canGoBack = finished || index > 0;
+  const canGoNext = !finished && !!current && isStepComplete(current, attempts);
 
   const goBack = useCallback(() => {
-    if (bonusCards) {
-      if (bonusIndex > 0) setBonusIndex((idx) => idx - 1);
-      return;
-    }
     if (finished) {
       setFinished(false);
       return;
     }
     if (index <= 0) return;
     setIndex((currentIndex) => currentIndex - 1);
-  }, [bonusCards, bonusIndex, finished, index]);
-
-  const startBonusRecall = useCallback(() => {
-    if (availableBonus.length === 0) return;
-    setBonusCards(availableBonus);
-    setBonusIndex(0);
-    setBonusMaxReached(0);
-    setBonusAnswers({});
-    markRecallShown(resolvedCourseId, poolActivityKeys(availableBonus));
-  }, [availableBonus, markRecallShown, resolvedCourseId]);
-
-  const finishBonusRecall = useCallback(() => {
-    setBonusCards(null);
-    setBonusIndex(0);
-    setBonusMaxReached(0);
-    setBonusAnswers({});
-  }, []);
-
-  const goNextBonus = useCallback(() => {
-    if (!bonusCards) return;
-    if (bonusIndex >= bonusCards.length - 1) {
-      finishBonusRecall();
-      return;
-    }
-    setBonusIndex((idx) => idx + 1);
-    setBonusMaxReached((reached) => Math.max(reached, bonusIndex + 1));
-  }, [bonusCards, bonusIndex, finishBonusRecall]);
+  }, [finished, index]);
 
   const goNext = useCallback(() => {
     if (!current || !canGoNext) return;
     if (index >= steps.length - 1) {
       setFinished(true);
-      if (lessonId && resolvedCourseId) {
-        const preview = roleId && stackId ? getCourseByRoleStack(roleId, stackId) : undefined;
+      if (lessonId && resolvedCourseId && !completionRecorded.current) {
+        completionRecorded.current = true;
         markLessonCompleted({
           courseId: resolvedCourseId,
-          roleId: preview?.roleId ?? roleId ?? '',
-          stackId: preview?.stackId ?? stackId ?? '',
-          title: preview?.title ?? lesson?.title ?? resolvedCourseId,
+          roleId: coursePreview?.roleId ?? roleId ?? '',
+          stackId: coursePreview?.stackId ?? stackId ?? '',
+          title: coursePreview?.title ?? lesson?.title ?? resolvedCourseId,
           lessonId,
         });
       }
@@ -200,6 +174,7 @@ export function LessonPage() {
     goTo(index + 1);
   }, [
     canGoNext,
+    coursePreview,
     current,
     goTo,
     index,
@@ -214,7 +189,7 @@ export function LessonPage() {
 
   useEffect(() => {
     scrollerRef.current?.scrollTo({ top: 0 });
-  }, [index, finished, bonusIndex, bonusCards]);
+  }, [index, finished]);
 
   const exitToCourse = useCallback(() => {
     void navigate(coursePath);
@@ -223,39 +198,28 @@ export function LessonPage() {
   const selectLessonAnswer = useCallback(
     (optionId: string) => {
       if (!current || current.kind !== 'activity') return;
-      if (answers[current.id] !== undefined) return;
-      setAnswers((currentAnswers) => ({ ...currentAnswers, [current.id]: optionId }));
+      setAttempts((currentAttempts) =>
+        applySingleSelection(currentAttempts, current.id, current.activity, optionId),
+      );
     },
-    [answers, current],
-  );
-
-  const selectBonusAnswer = useCallback(
-    (optionId: string) => {
-      const id = bonusCards?.[bonusIndex]?.id;
-      if (!id || bonusAnswers[id] !== undefined) return;
-      setBonusAnswers((currentAnswers) => ({ ...currentAnswers, [id]: optionId }));
-    },
-    [bonusAnswers, bonusCards, bonusIndex],
+    [current],
   );
 
   const lessonOptionIds = useMemo(() => {
-    if (finished || inBonus || !current || current.kind !== 'activity') return [];
+    if (finished || !current || current.kind !== 'activity') return [];
+    if (attempts[current.id]?.revealed) return [];
     return choiceOptionIds(current.activity);
-  }, [current, finished, inBonus]);
-
-  const bonusOptionIds = useMemo(() => {
-    if (!inBonus || !bonusCards) return [];
-    return choiceOptionIds(bonusCards[bonusIndex]);
-  }, [bonusCards, bonusIndex, inBonus]);
+  }, [attempts, current, finished]);
 
   useSessionKeyboard({
     onBack: goBack,
-    onNext: inBonus ? goNextBonus : goNext,
-    optionIds: inBonus ? bonusOptionIds : lessonOptionIds,
-    onChooseOption: inBonus ? selectBonusAnswer : selectLessonAnswer,
+    onNext: goNext,
+    optionIds: lessonOptionIds,
+    onChooseOption: selectLessonAnswer,
   });
 
   if (redirectTo) return <Navigate to={redirectTo} replace />;
+  if (lessonLocked) return <Navigate to={coursePath} replace />;
 
   const hasCourseContext = Boolean(roleId && stackId);
 
@@ -294,18 +258,11 @@ export function LessonPage() {
   }
 
   const nextLabel = index >= steps.length - 1 ? 'Завершить' : 'Далее';
-  const stepTones = steps.map((step) => stepAnswerTone(step, answers));
-  const bonusSteps: LessonStep[] = (bonusCards ?? []).map((card) => ({
-    kind: 'activity',
-    id: card.id,
-    activity: card,
-  }));
-  const bonusTones = (bonusCards ?? []).map((card) =>
-    activityAnswerTone(card, bonusAnswers[card.id]),
-  );
+  const stepTones = steps.map((step) => stepAnswerTone(step, attempts));
   const theoryHints =
     current?.kind === 'activity' ? getActivityTheoryHints(current.activity) : null;
   const theoryCenter = theoryHints ? <TheoryHintsButton hints={theoryHints} /> : null;
+  const reviewPath = roleId && stackId ? reviewPathForRoleStack(roleId, stackId) : coursePath;
 
   if (!finished && !current) {
     return null;
@@ -313,45 +270,33 @@ export function LessonPage() {
 
   return (
     <ActivitySessionShell
-      title={inBonus ? 'Ещё Recall' : lesson.title}
+      title={lesson.title}
       exitAriaLabel="Закрыть урок"
       onExit={exitToCourse}
       canGoBack={canGoBack}
       onBack={goBack}
       scrollerRef={scrollerRef}
       progress={
-        inBonus && bonusCards ? (
-          <StepProgress
-            steps={bonusSteps}
-            index={bonusIndex}
-            maxReached={bonusMaxReached}
-            tones={bonusTones}
-            label="Bonus Recall"
-            onSelect={(stepIndex) => {
-              if (stepIndex <= bonusMaxReached) setBonusIndex(stepIndex);
-            }}
-          />
-        ) : (
-          <StepProgress
-            steps={steps}
-            index={finished ? steps.length - 1 : index}
-            maxReached={finished ? steps.length - 1 : maxReached}
-            tones={stepTones}
-            onSelect={(stepIndex) => {
-              if (stepIndex <= maxReached) {
-                setFinished(false);
-                setIndex(stepIndex);
-              }
-            }}
-          />
-        )
+        <StepProgress
+          steps={steps}
+          index={finished ? steps.length - 1 : index}
+          maxReached={finished ? steps.length - 1 : maxReached}
+          tones={stepTones}
+          onSelect={(stepIndex) => {
+            if (stepIndex <= maxReached) {
+              setFinished(false);
+              setIndex(stepIndex);
+            }
+          }}
+        />
       }
       footer={
-        inBonus || finished || !current
+        finished || !current
           ? null
           : {
               canGoBack,
               canGoNext,
+              choiceCount: lessonOptionIds.length,
               nextLabel,
               onBack: goBack,
               onNext: goNext,
@@ -359,17 +304,7 @@ export function LessonPage() {
             }
       }
     >
-      {inBonus && bonusCards ? (
-        <PostLessonRecall
-          cards={bonusCards}
-          index={bonusIndex}
-          selectedId={bonusAnswers[bonusCards[bonusIndex]?.id ?? '']}
-          onSelect={selectBonusAnswer}
-          onBack={goBack}
-          onNext={goNextBonus}
-          onSkip={finishBonusRecall}
-        />
-      ) : finished ? (
+      {finished ? (
         <section className="bg-card ring-foreground/10 rounded-2xl p-6 ring-1">
           <div className="text-success mb-3">
             <Icon icon={CheckmarkCircle02Icon} size={36} />
@@ -380,14 +315,14 @@ export function LessonPage() {
             {steps.length} шагов · прогресс сохранён на этом устройстве
           </p>
           <div className="mt-8 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-            {availableBonus.length > 0 ? (
-              <Button type="button" onClick={startBonusRecall}>
-                Ещё {availableBonus.length} Recall
+            {dueReviewCount > 0 ? (
+              <Button type="button" nativeButton={false} render={<Link to={reviewPath} />}>
+                К повторению
               </Button>
             ) : null}
             <Button
               type="button"
-              variant={availableBonus.length > 0 ? 'outline' : 'default'}
+              variant={dueReviewCount > 0 ? 'outline' : 'default'}
               onClick={exitToCourse}
             >
               К курсу
@@ -396,16 +331,13 @@ export function LessonPage() {
               type="button"
               variant="outline"
               onClick={() => {
+                completionRecorded.current = false;
                 setFinished(false);
                 setIndex(0);
                 setMaxReached(0);
-                setAnswers({});
+                setAttempts({});
                 setPhrasingDrafts({});
                 setSampleOpen({});
-                setBonusCards(null);
-                setBonusIndex(0);
-                setBonusMaxReached(0);
-                setBonusAnswers({});
               }}
             >
               Пройти ещё раз
@@ -419,14 +351,31 @@ export function LessonPage() {
           ) : (
             <ActivityStep
               activity={current.activity}
-              selectedId={answers[current.id]}
+              attempt={attempts[current.id]}
               phrasingDraft={phrasingDrafts[current.id] ?? ''}
               sampleOpen={sampleOpen[current.id] === true}
               onSelect={selectLessonAnswer}
+              onDraft={(draft) =>
+                setAttempts((currentAttempts) => withDraft(currentAttempts, current.id, draft))
+              }
+              onSubmit={(draft, submitted) =>
+                setAttempts((currentAttempts) =>
+                  applyCheck(currentAttempts, current.id, current.activity, draft, submitted),
+                )
+              }
+              onRetry={() =>
+                setAttempts((currentAttempts) => retryAfterSoftWrong(currentAttempts, current.id))
+              }
+              onReveal={() =>
+                setAttempts((currentAttempts) => revealAfterSoftWrong(currentAttempts, current.id))
+              }
               onPhrasingDraft={(value) =>
                 setPhrasingDrafts((drafts) => ({ ...drafts, [current.id]: value }))
               }
               onRevealSample={() => setSampleOpen((open) => ({ ...open, [current.id]: true }))}
+              onConfirmSpeak={() =>
+                setAttempts((currentAttempts) => confirmSpeak(currentAttempts, current.id))
+              }
             />
           )}
         </section>

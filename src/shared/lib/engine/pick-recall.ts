@@ -19,7 +19,7 @@ export type PickRecallOptions = {
   random?: () => number;
 };
 
-function activityKey(item: PoolActivity): string {
+export function poolActivityKey(item: PoolActivity): string {
   return item.contentUid ?? `${item.scope}:${item.id}`;
 }
 
@@ -32,7 +32,7 @@ function scoreItem(
   },
 ): number {
   let score = 0;
-  const key = activityKey(item);
+  const key = poolActivityKey(item);
 
   if (opts.recentlyShown.has(key) || opts.recentlyShown.has(item.id)) {
     score -= 100;
@@ -76,7 +76,7 @@ export function pickRecall(options: PickRecallOptions): PoolActivity[] {
 
   const candidates = pool.filter((item) => {
     if (!phaseSet.has(item.phase)) return false;
-    const key = activityKey(item);
+    const key = poolActivityKey(item);
     if (excluded.has(key) || excluded.has(item.id)) return false;
     return true;
   });
@@ -98,5 +98,5 @@ export function pickRecall(options: PickRecallOptions): PoolActivity[] {
 
 /** Keys used for recent-shown tracking. */
 export function poolActivityKeys(items: PoolActivity[]): string[] {
-  return items.map(activityKey);
+  return items.map(poolActivityKey);
 }
